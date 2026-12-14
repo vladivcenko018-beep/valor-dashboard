@@ -74,51 +74,46 @@
 
     // ===== ПАРСЕР ГРАФИКА =====
     function parseSchedule(text) {
-      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-      const result = { days: [], operators: {}, order: [] };
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+  const result = { days: [], operators: {}, order: [] };
 
-      for (const line of lines) {
-        const parts = line.split(/[\t\s]+/).filter(Boolean);
-        const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
-        if (dayNumbers.length >= 5) {
-          result.days = dayNumbers;
-          break;
-        }
-      }
-
-      const colorMap = {
-        'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
-        'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
-        'белый': 'white', 'голубой': 'blue'
-      };
-
-      for (const line of lines) {
-        const parts = line.split(/[\t]+/).map(p => p.trim()).filter(Boolean);
-        if (parts.length < 3) continue;
-        const first = parts[0].toLowerCase();
-        if (!colorMap[first]) continue;
-
-        const color = colorMap[first];
-        const username = parts[1];
-        if (!username || username.toLowerCase() === 'фио') continue;
-
-        const schedule = {};
-        for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
-          schedule[result.days[i]] = parts[i + 2];
-        }
-        result.operators[username] = { color, schedule, hours: parts[parts.length - 2] || 8 };
-        result.order.push(username);
-      }
-
-      return result;
+  // Ищем строку с датами
+  for (const line of lines) {
+    const parts = line.split(/[\t\s]+/).filter(Boolean);
+    const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
+    if (dayNumbers.length >= 5) {
+      result.days = dayNumbers;
+      break;
     }
+  }
 
-    document.getElementById('saveScheduleCurrent').addEventListener('click', () => {
-      const text = document.getElementById('scheduleCurrent').value;
-      const parsed = parseSchedule(text);
-      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(parsed));
-      alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
-    });
+  const colorMap = {
+    'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
+    'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
+    'белый': 'white', 'голубой': 'blue'
+  };
+
+  for (const line of lines) {
+    // Разбиваем по табам ИЛИ по 2+ пробелам
+    const parts = line.split(/\t+|\s{2,}/).map(p => p.trim()).filter(Boolean);
+    if (parts.length < 3) continue;
+    const first = parts[0].toLowerCase();
+    if (!colorMap[first]) continue;
+
+    const color = colorMap[first];
+    const username = parts[1];
+    if (!username || username.toLowerCase() === 'фио') continue;
+
+    const schedule = {};
+    for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
+      schedule[result.days[i]] = parts[i + 2];
+    }
+    result.operators[username] = { color, schedule, hours: parts[parts.length - 2] || 8 };
+    result.order.push(username);
+  }
+
+  return result;
+}
 
     // ===== ЧАСЫ СМЕНЫ =====
     function getShiftHours(shiftType, totalHours) {
