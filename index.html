@@ -321,31 +321,25 @@
           const td = document.createElement('td');
           td.className = 'hour-cell';
 
+          let isGreen = false;
+
           if (isFreeSchedule) {
             if (count > 0) {
               td.textContent = count;
-              td.classList.add('green');
-              hourTotals[h] += count;
-              rowTotal += count;
-              totalLeadsAll += count;
-              hoursInShift++;
-            } else if (saved) {
-              if (saved.status === 'green') td.classList.add('green');
-              else if (saved.status === 'red') td.classList.add('red');
-              if (saved.status === 'green') hoursInShift++;
+              isGreen = true;
+            } else if (saved && saved.status === 'green') {
+              isGreen = true;
+            } else if (saved && saved.status === 'red') {
+              td.classList.add('red');
             }
           } else if (isDayOff) {
             if (count > 0) {
               td.textContent = count;
-              td.classList.add('green');
-              hourTotals[h] += count;
-              rowTotal += count;
-              totalLeadsAll += count;
-              hoursInShift++;
-            } else if (saved) {
-              if (saved.status === 'green') td.classList.add('green');
-              else if (saved.status === 'red') td.classList.add('red');
-              if (saved.status === 'green') hoursInShift++;
+              isGreen = true;
+            } else if (saved && saved.status === 'green') {
+              isGreen = true;
+            } else if (saved && saved.status === 'red') {
+              td.classList.add('red');
             } else {
               td.textContent = 'ВЫХ';
               td.classList.add('vyh');
@@ -355,34 +349,37 @@
             if (inShift) {
               if (count > 0) td.textContent = count;
               if (saved) {
-                if (saved.status === 'green') td.classList.add('green');
+                if (saved.status === 'green') isGreen = true;
                 else if (saved.status === 'red') td.classList.add('red');
               } else if (h === currentHour) {
-                if (isOnline) td.classList.add('green');
+                if (isOnline) isGreen = true;
                 else td.classList.add('red');
               } else if (count > 0) {
-                td.classList.add('green');
+                isGreen = true;
               }
-              hourTotals[h] += count;
-              rowTotal += count;
-              totalLeadsAll += count;
-              if (saved && saved.status === 'green') hoursInShift++;
             } else {
               if (count > 0) {
                 td.textContent = count;
-                td.classList.add('green');
-                hourTotals[h] += count;
-                rowTotal += count;
-                totalLeadsAll += count;
+                isGreen = true;
               } else if (saved) {
-                if (saved.status === 'green') td.classList.add('green');
+                if (saved.status === 'green') isGreen = true;
                 else if (saved.status === 'red') td.classList.add('red');
               }
             }
           }
 
-          td.addEventListener('click', () => editCell(username, h, td, count, saved));
+          if (isGreen) {
+            td.classList.add('green');
+            hoursInShift++;
+          }
 
+          if (count > 0) {
+            hourTotals[h] += count;
+            rowTotal += count;
+            totalLeadsAll += count;
+          }
+
+          td.addEventListener('click', () => editCell(username, h, td, count, saved));
           tr.appendChild(td);
         });
 
