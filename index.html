@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Valor Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 20px; margin: 0; }
+    h1 { color: #333; }
+    .controls { margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button { padding: 8px 14px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; }
+    button:hover { background: #0056b3; }
+    input { padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+    th { background: #007bff; color: #fff; }
+    .online { color: green; font-weight: bold; }
+    .offline { color: red; }
+    .leads-input { width: 60px; text-align: center; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; padding: 4px; }
+    .total { font-weight: bold; background: #e9ecef; }
+    #status { color: #666; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>📊 Valor Dashboard</h1>
+  <div class="controls">
+    <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 300px;" />
+    <button id="saveApi">Сохранить URL</button>
+    <button id="refresh">Обновить данные</button>
+    <span id="status">Загрузка...</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Оператор</th>
+        <th>Статус</th>
+        <th>Смена</th>
+        <th>Лиды (шт)</th>
+        <th>Итого</th>
+      </tr>
+    </thead>
+    <tbody id="tbody">
+      <tr><td colspan="5">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
+    </tbody>
+  </table>
+
+  <script>
+    const API_STORAGE_KEY = 'valor_api_url';
+
+    // Восстанавливаем сохранённый URL API
+    const apiInput = document.getElementById('apiUrl');
+    const savedUrl = localStorage.getItem(API_STORAGE_KEY);
+    if (savedUrl) apiInput.value = savedUrl;
+
+    document.getElementById('saveApi').addEventListener('click', () => {
+      localStorage.setItem(API_STORAGE_KEY, apiInput.value.trim());
+      alert('URL API сохранён');
+    });
+
+    async function loadData() {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) {
+        document.getElementById('status').textContent = 'Сначала укажи URL API';
+        return;
+      }
+
+      document.getElementById('status').textContent = 'Загрузка...';
+
+      try {
+        const res = await fetch(`${apiUrl}/api/stats`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = '';
+
+        if (!data.operators || data.operators.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5">Нет данных</td></tr>';
+          document.getElementById('status').textContent = 'Данных нет';
+          return;
+        }
+
+        data.operators.forEach(op => {
+          const tr = document.createElement('tr');
+
+          const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
+          const statusClass = op.isOnline ? 'online' : 'offline';
+
+          tr.innerHTML = `
+            <td>${op.name}</td>
+            <td class="${statusClass}">${statusText}</td>
+            <td>${op.shiftTime || '-'}</td>
+            <td><input type="number" class="leads-input" value="${op.leads || 0}" min="0" step="0.5" data-name="${op.name}"></td>
+            <td class="total">${op.leads || 0}</td>
+          `;
+
+          tbody.appendChild(tr);
+        });
+
+        // Сохраняем лиды при изменении
+        document.querySelectorAll('.leads-input').forEach(input => {
+          input.addEventListener('change', async () => {
+            const name = input.dataset.name;
+            const count = parseFloat(input.value) || 0;
+            input.closest('tr').querySelector('.total').textContent = count;
+
+            try {
+              await fetch(`${apiUrl}/api/set_lead`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: name, count })
+              });
+            } catch (e) {
+              console.error('Ошибка сохранения лида:', e);
+            }
+          });
+        });
+
+        document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
+      } catch (e) {
+        document.getElementById('status').textContent = `Ошибка: ${e.message}`;
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', loadData);
+  </script>
+</body>
+</html>
