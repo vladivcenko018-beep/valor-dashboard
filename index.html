@@ -344,4 +344,129 @@
               hoursInShift++;
             } else if (saved) {
               if (saved.status === 'green') td.classList.add('green');
-              else if (saved.status === 'red') td.classList
+              else if (saved.status === 'red') td.classList.add('red');
+              if (saved.status === 'green') hoursInShift++;
+            } else {
+              td.textContent = 'ВЫХ';
+              td.classList.add('vyh');
+            }
+          } else {
+            const inShift = shiftHours.has(h);
+            if (inShift) {
+              if (count > 0) td.textContent = count;
+              if (saved) {
+                if (saved.status === 'green') td.classList.add('green');
+                else if (saved.status === 'red') td.classList.add('red');
+              } else if (h === currentHour) {
+                if (isOnline) td.classList.add('green');
+                else td.classList.add('red');
+              } else if (count > 0) {
+                td.classList.add('green');
+              }
+              hourTotals[h] += count;
+              rowTotal += count;
+              totalLeadsAll += count;
+              if (saved && saved.status === 'green') hoursInShift++;
+            } else {
+              if (count > 0) {
+                td.textContent = count;
+                td.classList.add('green');
+                hourTotals[h] += count;
+                rowTotal += count;
+                totalLeadsAll += count;
+              } else if (saved) {
+                if (saved.status === 'green') td.classList.add('green');
+                else if (saved.status === 'red') td.classList.add('red');
+              }
+            }
+          }
+
+          td.addEventListener('click', () => editCell(username, h, td, count, saved));
+
+          tr.appendChild(td);
+        });
+
+        const totalTd = document.createElement('td');
+        totalTd.className = 'total';
+        totalTd.textContent = rowTotal;
+        tr.appendChild(totalTd);
+
+        const hoursTd = document.createElement('td');
+        hoursTd.className = 'total';
+        hoursTd.textContent = hoursInShift;
+        tr.appendChild(hoursTd);
+        totalHoursAll += hoursInShift;
+
+        const eff = hoursInShift > 0 ? (rowTotal / hoursInShift) : 0;
+        const effTd = document.createElement('td');
+        effTd.textContent = eff.toFixed(2);
+        if (eff >= 1.2) effTd.className = 'eff-good';
+        else if (eff >= 0.7) effTd.className = 'eff-mid';
+        else effTd.className = 'eff-bad';
+        tr.appendChild(effTd);
+
+        body.appendChild(tr);
+      });
+
+      foot.innerHTML = `
+        <tr>
+          <td class="name">итого лидов за час</td>
+          ${HOURS.map(h => `<td class="total">${hourTotals[h]}</td>`).join('')}
+          <td class="total">${totalLeadsAll}</td>
+          <td class="total">${totalHoursAll}</td>
+          <td></td>
+        </tr>
+      `;
+    }
+
+    async function editCell(username, hour, td, currentCount, savedStatus) {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+
+      const choice = prompt(
+        `Оператор: ${username}\nЧас: ${hour}\n\nВведи количество лидов (число) или цвет:\n  green — в смене\n  red — не в смене\n  white — убрать цвет\n\nТекущее: ${currentCount || 0}`,
+        currentCount || ''
+      );
+
+      if (choice === null) return;
+
+      const today = new Date();
+      const dateStr = today.toISOString().slice(0, 10);
+
+      if (choice === 'green' || choice === 'red' || choice === 'white') {
+        td.classList.remove('green', 'red');
+        if (choice === 'green') td.classList.add('green');
+        else if (choice === 'red') td.classList.add('red');
+        await fetch(`${apiUrl}/api/set_hourly_status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, date: dateStr, hour, status: choice, manual: 1 })
+        });
+      } else {
+        const num = parseFloat(choice) || 0;
+        td.textContent = num > 0 ? num : '';
+        await fetch(`${apiUrl}/api/set_lead`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, date: dateStr, hour, count: num })
+        });
+        if (num > 0) td.classList.add('green');
+      }
+
+      loadData();
+    }
+
+    document.getElementById('downloadPng').addEventListener('click', async () => {
+      const wrap = document.getElementById('journal-wrap');
+      const canvas = await html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2 });
+      const link = document.createElement('a');
+      link.download = `journal_${new Date().toISOString().slice(0, 10)}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    document.getElementById('refresh').addEventListener('click', loadData);
+    setInterval(loadData, 5 * 60 * 1000);
+  </script>
+</body>
+</html>
