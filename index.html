@@ -6,10 +6,12 @@
   <style>
     body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 20px; margin: 0; }
     h1 { color: #333; }
+    h2 { color: #333; margin-top: 30px; }
     .controls { margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     button { padding: 8px 14px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; }
     button:hover { background: #0056b3; }
-    input { padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+    input, textarea { padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; }
+    textarea { width: 100%; height: 120px; }
     table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 30px; }
     th, td { border: 1px solid #ddd; padding: 6px; text-align: center; font-size: 13px; }
     th { background: #007bff; color: #fff; }
@@ -21,7 +23,12 @@
     .hourly-table th { background: #17a2b8; }
     .hourly-cell { min-width: 40px; }
     .hourly-nonzero { background: #d4edda; font-weight: bold; }
-    h2 { color: #333; margin-top: 30px; }
+    .sched-good { background: #d4edda; }
+    .sched-bad { background: #f8d7da; color: #721c24; font-weight: bold; }
+    .sched-off { background: #e2e3e5; color: #6c757d; }
+    .sched-free { background: #d1ecf1; color: #0c5460; }
+    .schedule-box { margin-bottom: 20px; }
+    .schedule-box label { font-weight: bold; display: block; margin-bottom: 5px; }
   </style>
 </head>
 <body>
@@ -31,6 +38,18 @@
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
     <span id="status">Загрузка...</span>
+  </div>
+
+  <h2>График</h2>
+  <div class="schedule-box">
+    <label>Текущая неделя (вставь текст):</label>
+    <textarea id="scheduleCurrent" placeholder="Вставь график текущей недели сюда..."></textarea>
+    <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
+  </div>
+  <div class="schedule-box">
+    <label>Следующая неделя (вставь текст):</label>
+    <textarea id="scheduleNext" placeholder="Вставь график следующей недели сюда..."></textarea>
+    <button id="saveScheduleNext">Сохранить следующую неделю</button>
   </div>
 
   <h2>Сводка на сегодня</h2>
@@ -43,10 +62,11 @@
         <th>Approved</th>
         <th>Approved %</th>
         <th>Сумма approved</th>
+        <th>По графику</th>
       </tr>
     </thead>
     <tbody id="tbody">
-      <tr><td colspan="6">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
+      <tr><td colspan="7">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
     </tbody>
   </table>
 
@@ -58,6 +78,9 @@
 
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
+    const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
+    const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
+
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
     if (savedUrl) apiInput.value = savedUrl;
@@ -67,6 +90,63 @@
       alert('URL API сохранён');
     });
 
+    // ===== ПАРСЕР ГРАФИКА =====
+    function parseSchedule(text) {
+      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const result = { days: [], operators: {} };
+
+      // Ищем строку с датами (числа 14, 15, ...)
+      for (const line of lines) {
+        const parts = line.split(/[\t\s]+/).filter(Boolean);
+        const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p));
+        if (dayNumbers.length >= 5) {
+          result.days = dayNumbers;
+          break;
+        }
+      }
+
+      // Парсим строки операторов (начинаются с цвета, потом логин, потом смены)
+      const colorMap = {
+        'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
+        'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
+        'белый': 'white', 'голубой': 'blue'
+      };
+
+      for (const line of lines) {
+        const parts = line.split(/[\t]+/).map(p => p.trim()).filter(Boolean);
+        if (parts.length < 3) continue;
+        const first = parts[0].toLowerCase();
+        if (!colorMap[first]) continue;
+
+        const color = colorMap[first];
+        const username = parts[1];
+        if (!username || username.toLowerCase() === 'фио') continue;
+
+        const schedule = {};
+        for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
+          schedule[result.days[i]] = parts[i + 2];
+        }
+        result.operators[username] = { color, schedule };
+      }
+
+      return result;
+    }
+
+    document.getElementById('saveScheduleCurrent').addEventListener('click', () => {
+      const text = document.getElementById('scheduleCurrent').value;
+      const parsed = parseSchedule(text);
+      localStorage.setItem(SCHEDULE_CURRENT_KEY, JSON.stringify(parsed));
+      alert(`Сохранено операторов: ${Object.keys(parsed.operators).length}, дней: ${parsed.days.length}`);
+    });
+
+    document.getElementById('saveScheduleNext').addEventListener('click', () => {
+      const text = document.getElementById('scheduleNext').value;
+      const parsed = parseSchedule(text);
+      localStorage.setItem(SCHEDULE_NEXT_KEY, JSON.stringify(parsed));
+      alert(`Сохранено операторов: ${Object.keys(parsed.operators).length}, дней: ${parsed.days.length}`);
+    });
+
+    // ===== ЗАГРУЗКА ДАННЫХ =====
     async function loadData() {
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) {
@@ -96,19 +176,44 @@
           map[l.username].approved_sum = l.approved_sum;
         });
 
+        // Загружаем график
+        const schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
+        const schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {} };
+        const today = new Date();
+        const dayStr = today.getDate().toString();
+        const isTodayInSchedule = schedule.days.includes(dayStr);
+
         const rows = Object.values(map).sort((a, b) => b.approved - a.approved);
 
         const tbody = document.getElementById('tbody');
         tbody.innerHTML = '';
 
         if (rows.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6">Нет данных</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="7">Нет данных</td></tr>';
         } else {
           rows.forEach(op => {
             const tr = document.createElement('tr');
             const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
             const statusClass = op.isOnline ? 'online' : 'offline';
             const pctClass = op.approved_pct >= 20 ? 'pct-good' : 'pct-bad';
+
+            // Определяем статус по графику
+            let schedText = '-';
+            let schedClass = '';
+            if (isTodayInSchedule && schedule.operators[op.name]) {
+              const dayValue = schedule.operators[op.name].schedule[dayStr] || '';
+              schedText = dayValue || '-';
+              if (dayValue === 'выходной' || dayValue === 'бол' || dayValue === 'отп') {
+                schedClass = 'sched-off';
+              } else if (dayValue === '?' || dayValue === '') {
+                schedClass = 'sched-free';
+              } else {
+                // смена
+                if (op.isOnline) schedClass = 'sched-good';
+                else schedClass = 'sched-bad';
+              }
+            }
+
             tr.innerHTML = `
               <td>${op.name}</td>
               <td class="${statusClass}">${statusText}</td>
@@ -116,6 +221,7 @@
               <td>${op.approved}</td>
               <td class="${pctClass}">${op.approved_pct.toFixed(1)}%</td>
               <td>${op.approved_sum.toLocaleString('ru-RU')}</td>
+              <td class="${schedClass}">${schedText}</td>
             `;
             tbody.appendChild(tr);
           });
@@ -130,7 +236,8 @@
 
     async function loadHourly(apiUrl) {
       try {
-        const res = await fetch(`${apiUrl}/api/hourly`);
+        const today = new Date().toISOString().slice(0, 10);
+        const res = await fetch(`${apiUrl}/api/hourly?date=${today}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const hourly = data.data || {};
