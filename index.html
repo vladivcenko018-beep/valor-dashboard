@@ -47,9 +47,15 @@
   </div>
 
   <div class="schedule-box">
-    <label>График на текущую неделю (вставь текст):</label>
+    <label>График на текущую неделю (вставь текст из Excel):</label>
     <textarea id="scheduleCurrent" placeholder="Вставь график сюда..."></textarea>
-    <button id="saveScheduleCurrent">Сохранить график</button>
+    <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
+  </div>
+
+  <div class="schedule-box">
+    <label>График на следующую неделю (вставь текст из Excel):</label>
+    <textarea id="scheduleNext" placeholder="Вставь график следующей недели сюда..."></textarea>
+    <button id="saveScheduleNext">Сохранить следующую неделю</button>
   </div>
 
   <table id="journal">
@@ -60,7 +66,8 @@
 
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
-    const SCHEDULE_KEY = 'valor_schedule_current';
+    const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
+    const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
     const HOURS = Array.from({ length: 17 }, (_, i) => i + 7);
 
     const apiInput = document.getElementById('apiUrl');
@@ -74,46 +81,60 @@
 
     // ===== ПАРСЕР ГРАФИКА =====
     function parseSchedule(text) {
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-  const result = { days: [], operators: {}, order: [] };
+      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const result = { days: [], operators: {}, order: [] };
 
-  // Ищем строку с датами
-  for (const line of lines) {
-    const parts = line.split(/[\t\s]+/).filter(Boolean);
-    const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
-    if (dayNumbers.length >= 5) {
-      result.days = dayNumbers;
-      break;
+      // Ищем строку с датами
+      for (const line of lines) {
+        const parts = line.split(/[\t\s]+/).filter(Boolean);
+        const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
+        if (dayNumbers.length >= 5) {
+          result.days = dayNumbers;
+          break;
+        }
+      }
+
+      const colorMap = {
+        'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
+        'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
+        'белый': 'white', 'голубой': 'blue'
+      };
+
+      for (const line of lines) {
+        // Разбиваем по табам ИЛИ по 2+ пробелам
+        const parts = line.split(/\t+|\s{2,}/).map(p => p.trim()).filter(Boolean);
+        if (parts.length < 3) continue;
+        const first = parts[0].toLowerCase();
+        if (!colorMap[first]) continue;
+
+        const color = colorMap[first];
+        const username = parts[1];
+        if (!username || username.toLowerCase() === 'фио') continue;
+
+        const schedule = {};
+        for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
+          schedule[result.days[i]] = parts[i + 2];
+        }
+        result.operators[username] = { color, schedule, hours: parts[parts.length - 2] || 8 };
+        result.order.push(username);
+      }
+
+      return result;
     }
-  }
 
-  const colorMap = {
-    'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
-    'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
-    'белый': 'white', 'голубой': 'blue'
-  };
+    document.getElementById('saveScheduleCurrent').addEventListener('click', () => {
+      const text = document.getElementById('scheduleCurrent').value;
+      const parsed = parseSchedule(text);
+      localStorage.setItem(SCHEDULE_CURRENT_KEY, JSON.stringify(parsed));
+      alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
+    });
 
-  for (const line of lines) {
-    // Разбиваем по табам ИЛИ по 2+ пробелам
-    const parts = line.split(/\t+|\s{2,}/).map(p => p.trim()).filter(Boolean);
-    if (parts.length < 3) continue;
-    const first = parts[0].toLowerCase();
-    if (!colorMap[first]) continue;
-
-    const color = colorMap[first];
-    const username = parts[1];
-    if (!username || username.toLowerCase() === 'фио') continue;
-
-    const schedule = {};
-    for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
-      schedule[result.days[i]] = parts[i + 2];
-    }
-    result.operators[username] = { color, schedule, hours: parts[parts.length - 2] || 8 };
-    result.order.push(username);
-  }
-
-  return result;
-}
+    document.getElementById('saveScheduleNext').addEventListener('click', () => {
+      const text = document.getElementById('scheduleNext').value;
+      const parsed = parseSchedule(text);
+      localStorage.setItem(SCHEDULE_NEXT_KEY, JSON.stringify(parsed));
+      alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
+    });
 
     // ===== ЧАСЫ СМЕНЫ =====
     function getShiftHours(shiftType, totalHours) {
@@ -154,8 +175,18 @@
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
-        const schedRaw = localStorage.getItem(SCHEDULE_KEY);
-        const schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
+        // Выбираем график: текущая неделя, если сегодня есть в днях; иначе следующая
+        let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
+        let schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
+
+        if (!schedule.days.includes(dayNum)) {
+          const nextRaw = localStorage.getItem(SCHEDULE_NEXT_KEY);
+          if (nextRaw) {
+            const nextSchedule = JSON.parse(nextRaw);
+            if (nextSchedule.days.includes(dayNum)) schedule = nextSchedule;
+          }
+        }
+
         const isTodayInSchedule = schedule.days.includes(dayNum);
 
         const statuses = stats.statuses || [];
