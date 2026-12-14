@@ -27,7 +27,8 @@
     td.eff-good { background: #2e7d32; color: #fff; font-weight: bold; }
     td.eff-mid { background: #fbc02d; }
     td.eff-bad { background: #c62828; color: #fff; font-weight: bold; }
-    .hour-cell { width: 32px; font-size: 11px; }
+    .hour-cell { width: 32px; font-size: 11px; cursor: pointer; }
+    .hour-cell:hover { outline: 2px solid #007bff; }
 
     .op-orange { background: #ffb74d; }
     .op-green { background: #8bc34a; }
@@ -83,7 +84,6 @@
       alert('URL API сохранён');
     });
 
-    // ===== ПАРСЕР ГРАФИКА =====
     function parseScheduleRows(rows) {
       const result = { days: [], operators: {}, order: [] };
 
@@ -132,12 +132,41 @@
       return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
     }
 
+    async function saveScheduleToServer(parsed) {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return;
+      try {
+        await fetch(`${apiUrl}/api/schedule`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed)
+        });
+      } catch (e) {
+        console.error('Ошибка сохранения графика:', e);
+      }
+    }
+
+    async function loadScheduleFromServer() {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return null;
+      try {
+        const res = await fetch(`${apiUrl}/api/schedule`);
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json.data;
+      } catch (e) {
+        console.error('Ошибка загрузки графика:', e);
+        return null;
+      }
+    }
+
     document.getElementById('saveScheduleCurrent').addEventListener('click', async () => {
       const file = document.getElementById('fileCurrent').files[0];
       if (!file) return alert('Выбери файл');
       const rows = await readFile(file);
       const parsed = parseScheduleRows(rows);
       localStorage.setItem(SCHEDULE_CURRENT_KEY, JSON.stringify(parsed));
+      await saveScheduleToServer(parsed);
       alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
 
@@ -147,13 +176,21 @@
       const rows = await readFile(file);
       const parsed = parseScheduleRows(rows);
       localStorage.setItem(SCHEDULE_NEXT_KEY, JSON.stringify(parsed));
+      await saveScheduleToServer(parsed);
       alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
 
-    // ===== ЧАСЫ СМЕНЫ =====
-    function getShiftHours(shiftType, totalHours) {
+    function getShiftHours(shiftType, totalHours, note) {
       const hours = new Set();
       const s = (shiftType || '').toLowerCase().trim();
+      const n = (note || '').trim();
+
+      if (n && /^\d{1,2}-\d{1,2}$/.test(n)) {
+        const [start, end] = n.split('-').map(Number);
+        for (let h = start; h < end; h++) hours.add(h);
+        return hours;
+      }
+
       if (!s) return hours;
 
       if (s.includes('1 смена')) {
@@ -168,7 +205,6 @@
       return hours;
     }
 
-    // ===== ЗАГРУЗКА =====
     async function loadData() {
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) {
@@ -191,15 +227,14 @@
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
-        let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
-        let schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
+        const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${dateStr}`);
+        const statusData = resStatus.ok ? await resStatus.json() : { data: {} };
+        const hourlyStatus = statusData.data || {};
 
-        if (!schedule.days.includes(dayNum)) {
-          const nextRaw = localStorage.getItem(SCHEDULE_NEXT_KEY);
-          if (nextRaw) {
-            const nextSchedule = JSON.parse(nextRaw);
-            if (nextSchedule.days.includes(dayNum)) schedule = nextSchedule;
-          }
+        let schedule = await loadScheduleFromServer();
+        if (!schedule || !schedule.days || schedule.days.length === 0) {
+          let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
+          schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
         }
 
         const isTodayInSchedule = schedule.days.includes(dayNum);
@@ -212,15 +247,14 @@
         const leadsMap = {};
         leads.forEach(l => leadsMap[l.username] = l);
 
-        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly);
+        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus);
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
       }
     }
 
-    // ===== РЕНДЕР =====
-    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly) {
+    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus) {
       const head = document.getElementById('journal-head');
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
@@ -254,6 +288,7 @@
         const schedOp = schedule.operators[username];
         const status = statusMap[username];
         const hourlyData = hourly[username] || {};
+        const statusData = hourlyStatus[username] || {};
 
         const isOnline = status ? status.isOnline : false;
 
@@ -266,7 +301,8 @@
         const isDayOff = ['выходной', 'бол', 'отп', '?', ''].includes(dayValue);
 
         const totalHours = schedOp ? parseInt(schedOp.hours) || 8 : 8;
-        const shiftHours = isFreeSchedule || isDayOff ? new Set() : getShiftHours(dayValue, totalHours);
+        const note = schedOp ? schedOp.note : '';
+        const shiftHours = isFreeSchedule || isDayOff ? new Set() : getShiftHours(dayValue, totalHours, note);
 
         let opClass = '';
         if (schedOp) opClass = `op-${schedOp.color}`;
@@ -281,11 +317,11 @@
 
         HOURS.forEach(h => {
           const count = hourlyData[h] || 0;
+          const saved = statusData[h];
           const td = document.createElement('td');
           td.className = 'hour-cell';
 
           if (isFreeSchedule) {
-            // Белые / голубые — не пишем ВЫХ, просто белые
             if (count > 0) {
               td.textContent = count;
               td.classList.add('green');
@@ -293,14 +329,12 @@
               rowTotal += count;
               totalLeadsAll += count;
               hoursInShift++;
-            } else if (isOnline && h === currentHour) {
-              td.classList.add('green');
-              hoursInShift++;
-            } else {
-              // белая ячейка
+            } else if (saved) {
+              if (saved.status === 'green') td.classList.add('green');
+              else if (saved.status === 'red') td.classList.add('red');
+              if (saved.status === 'green') hoursInShift++;
             }
           } else if (isDayOff) {
-            // Выходной — ВЫХ, но если онлайн — зелёный
             if (count > 0) {
               td.textContent = count;
               td.classList.add('green');
@@ -308,82 +342,6 @@
               rowTotal += count;
               totalLeadsAll += count;
               hoursInShift++;
-            } else if (isOnline && h === currentHour) {
-              td.classList.add('green');
-              hoursInShift++;
-            } else {
-              td.textContent = 'ВЫХ';
-              td.classList.add('vyh');
-            }
-          } else {
-            const inShift = shiftHours.has(h);
-            if (inShift) {
-              if (count > 0) td.textContent = count;
-              if (isOnline) td.classList.add('green');
-              else td.classList.add('red');
-              hourTotals[h] += count;
-              rowTotal += count;
-              totalLeadsAll += count;
-              hoursInShift++;
-            } else {
-              if (count > 0) {
-                td.textContent = count;
-                td.classList.add('green');
-                hourTotals[h] += count;
-                rowTotal += count;
-                totalLeadsAll += count;
-              }
-              // вне смены — белым
-            }
-          }
-          tr.appendChild(td);
-        });
-
-        const totalTd = document.createElement('td');
-        totalTd.className = 'total';
-        totalTd.textContent = rowTotal;
-        tr.appendChild(totalTd);
-
-        const hoursTd = document.createElement('td');
-        hoursTd.className = 'total';
-        hoursTd.textContent = hoursInShift;
-        tr.appendChild(hoursTd);
-        totalHoursAll += hoursInShift;
-
-        const eff = hoursInShift > 0 ? (rowTotal / hoursInShift) : 0;
-        const effTd = document.createElement('td');
-        effTd.textContent = eff.toFixed(2);
-        if (eff >= 1.2) effTd.className = 'eff-good';
-        else if (eff >= 0.7) effTd.className = 'eff-mid';
-        else effTd.className = 'eff-bad';
-        tr.appendChild(effTd);
-
-        body.appendChild(tr);
-      });
-
-      foot.innerHTML = `
-        <tr>
-          <td class="name">итого лидов за час</td>
-          ${HOURS.map(h => `<td class="total">${hourTotals[h]}</td>`).join('')}
-          <td class="total">${totalLeadsAll}</td>
-          <td class="total">${totalHoursAll}</td>
-          <td></td>
-        </tr>
-      `;
-    }
-
-    // ===== СКАЧАТЬ КАРТИНКУ =====
-    document.getElementById('downloadPng').addEventListener('click', async () => {
-      const wrap = document.getElementById('journal-wrap');
-      const canvas = await html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2 });
-      const link = document.createElement('a');
-      link.download = `journal_${new Date().toISOString().slice(0, 10)}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    });
-
-    document.getElementById('refresh').addEventListener('click', loadData);
-    setInterval(loadData, 5 * 60 * 1000);
-  </script>
-</body>
-</html>
+            } else if (saved) {
+              if (saved.status === 'green') td.classList.add('green');
+              else if (saved.status === 'red') td.classList
