@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <title>Valor Journal</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <style>
     body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 15px; margin: 0; font-size: 12px; }
     h1 { color: #333; font-size: 20px; margin-bottom: 10px; }
@@ -43,6 +44,7 @@
     <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 320px;" />
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
+    <button id="downloadPng">📷 Скачать картинку</button>
     <span id="status">Загрузка...</span>
   </div>
 
@@ -58,11 +60,13 @@
     <button id="saveScheduleNext">Сохранить следующую неделю</button>
   </div>
 
-  <table id="journal">
-    <thead id="journal-head"></thead>
-    <tbody id="journal-body"></tbody>
-    <tfoot id="journal-foot"></tfoot>
-  </table>
+  <div id="journal-wrap">
+    <table id="journal">
+      <thead id="journal-head"></thead>
+      <tbody id="journal-body"></tbody>
+      <tfoot id="journal-foot"></tfoot>
+    </table>
+  </div>
 
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
@@ -187,7 +191,6 @@
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
-        // Выбираем график
         let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
         let schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
 
@@ -222,7 +225,6 @@
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
 
-      // Часы только до текущего
       const HOURS = HOURS_ALL.filter(h => h <= currentHour);
 
       head.innerHTML = `
@@ -282,8 +284,23 @@
           const td = document.createElement('td');
           td.className = 'hour-cell';
 
-          if (isFreeSchedule || isDayOff) {
-            // Свободный график или выходной
+          if (isFreeSchedule) {
+            // Белые / голубые — не пишем ВЫХ, просто белые
+            if (count > 0) {
+              td.textContent = count;
+              td.classList.add('green');
+              hourTotals[h] += count;
+              rowTotal += count;
+              totalLeadsAll += count;
+              hoursInShift++;
+            } else if (isOnline && h === currentHour) {
+              td.classList.add('green');
+              hoursInShift++;
+            } else {
+              // белая ячейка
+            }
+          } else if (isDayOff) {
+            // Выходной — ВЫХ, но если онлайн — зелёный
             if (count > 0) {
               td.textContent = count;
               td.classList.add('green');
@@ -316,7 +333,7 @@
                 rowTotal += count;
                 totalLeadsAll += count;
               }
-              // вне смены — белым (пусто)
+              // вне смены — белым
             }
           }
           tr.appendChild(td);
@@ -355,10 +372,18 @@
       `;
     }
 
+    // ===== СКАЧАТЬ КАРТИНКУ =====
+    document.getElementById('downloadPng').addEventListener('click', async () => {
+      const wrap = document.getElementById('journal-wrap');
+      const canvas = await html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2 });
+      const link = document.createElement('a');
+      link.download = `journal_${new Date().toISOString().slice(0, 10)}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
     document.getElementById('refresh').addEventListener('click', loadData);
     setInterval(loadData, 5 * 60 * 1000);
-
-    // Восстанавливаем график при загрузке (уже в localStorage)
   </script>
 </body>
 </html>
