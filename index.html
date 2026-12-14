@@ -15,15 +15,15 @@
     th { background: #007bff; color: #fff; }
     .online { color: green; font-weight: bold; }
     .offline { color: red; }
-    .leads-input { width: 60px; text-align: center; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; padding: 4px; }
-    .total { font-weight: bold; background: #e9ecef; }
+    .pct-good { color: green; font-weight: bold; }
+    .pct-bad { color: red; }
     #status { color: #666; font-size: 13px; }
   </style>
 </head>
 <body>
   <h1>📊 Valor Dashboard</h1>
   <div class="controls">
-    <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 300px;" />
+    <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 350px;" />
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
     <span id="status">Загрузка...</span>
@@ -35,19 +35,18 @@
         <th>Оператор</th>
         <th>Статус</th>
         <th>Смена</th>
-        <th>Лиды (шт)</th>
-        <th>Итого</th>
+        <th>Approved</th>
+        <th>Approved %</th>
+        <th>Сумма approved</th>
       </tr>
     </thead>
     <tbody id="tbody">
-      <tr><td colspan="5">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
+      <tr><td colspan="6">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
     </tbody>
   </table>
 
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
-
-    // Восстанавливаем сохранённый URL API
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
     if (savedUrl) apiInput.value = savedUrl;
@@ -63,7 +62,6 @@
         document.getElementById('status').textContent = 'Сначала укажи URL API';
         return;
       }
-
       document.getElementById('status').textContent = 'Загрузка...';
 
       try {
@@ -71,49 +69,49 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
+        const statuses = data.statuses || [];
+        const leads = data.leads || [];
+
+        // Склеиваем по имени
+        const map = {};
+        statuses.forEach(s => {
+          map[s.name] = { name: s.name, isOnline: s.isOnline, shiftTime: s.shiftTime, approved: 0, approved_pct: 0, approved_sum: 0 };
+        });
+        leads.forEach(l => {
+          if (!map[l.username]) {
+            map[l.username] = { name: l.username, isOnline: false, shiftTime: '00:00', approved: 0, approved_pct: 0, approved_sum: 0 };
+          }
+          map[l.username].approved = l.approved;
+          map[l.username].approved_pct = l.approved_pct;
+          map[l.username].approved_sum = l.approved_sum;
+        });
+
+        const rows = Object.values(map).sort((a, b) => b.approved - a.approved);
+
         const tbody = document.getElementById('tbody');
         tbody.innerHTML = '';
 
-        if (!data.operators || data.operators.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5">Нет данных</td></tr>';
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6">Нет данных</td></tr>';
           document.getElementById('status').textContent = 'Данных нет';
           return;
         }
 
-        data.operators.forEach(op => {
+        rows.forEach(op => {
           const tr = document.createElement('tr');
-
           const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
           const statusClass = op.isOnline ? 'online' : 'offline';
+          const pctClass = op.approved_pct >= 20 ? 'pct-good' : 'pct-bad';
 
           tr.innerHTML = `
             <td>${op.name}</td>
             <td class="${statusClass}">${statusText}</td>
-            <td>${op.shiftTime || '-'}</td>
-            <td><input type="number" class="leads-input" value="${op.leads || 0}" min="0" step="0.5" data-name="${op.name}"></td>
-            <td class="total">${op.leads || 0}</td>
+            <td>${op.shiftTime}</td>
+            <td>${op.approved}</td>
+            <td class="${pctClass}">${op.approved_pct.toFixed(1)}%</td>
+            <td>${op.approved_sum.toLocaleString('ru-RU')}</td>
           `;
-
           tbody.appendChild(tr);
-        });
-
-        // Сохраняем лиды при изменении
-        document.querySelectorAll('.leads-input').forEach(input => {
-          input.addEventListener('change', async () => {
-            const name = input.dataset.name;
-            const count = parseFloat(input.value) || 0;
-            input.closest('tr').querySelector('.total').textContent = count;
-
-            try {
-              await fetch(`${apiUrl}/api/set_lead`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: name, count })
-              });
-            } catch (e) {
-              console.error('Ошибка сохранения лида:', e);
-            }
-          });
         });
 
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
@@ -123,6 +121,9 @@
     }
 
     document.getElementById('refresh').addEventListener('click', loadData);
+
+    // Автообновление каждые 5 минут
+    setInterval(loadData, 5 * 60 * 1000);
   </script>
 </body>
 </html>
