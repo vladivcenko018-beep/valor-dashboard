@@ -83,7 +83,6 @@
     function parseScheduleRows(rows) {
       const result = { days: [], operators: {}, order: [] };
 
-      // Ищем строку с датами
       for (const row of rows) {
         const parts = row.map(c => String(c ?? '').trim()).filter(Boolean);
         const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
@@ -111,10 +110,10 @@
 
         const schedule = {};
         for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
-          schedule[result.days[i]] = parts[i + 2];
+          schedule[result.days[i]] = parts[i + 2].trim();
         }
-        const hours = parts[parts.length - 2] || '8';
-        const note = parts[parts.length - 1] || '';
+        const hours = (parts[parts.length - 2] || '8').trim();
+        const note = (parts[parts.length - 1] || '').trim();
         result.operators[username] = { color, schedule, hours, note };
         result.order.push(username);
       }
@@ -122,7 +121,6 @@
       return result;
     }
 
-    // ===== ЧТЕНИЕ ФАЙЛА =====
     async function readFile(file) {
       const data = await file.arrayBuffer();
       const workbook = XLSX.read(data, { type: 'array' });
@@ -152,13 +150,14 @@
     // ===== ЧАСЫ СМЕНЫ =====
     function getShiftHours(shiftType, totalHours) {
       const hours = new Set();
-      if (!shiftType) return hours;
+      const s = (shiftType || '').toLowerCase().trim();
+      if (!s) return hours;
 
-      if (shiftType.includes('1 смена')) {
+      if (s.includes('1 смена')) {
         const start = 8;
         const end = totalHours <= 7 ? 15 : (totalHours <= 8 ? 16 : 17);
         for (let h = start; h < end; h++) hours.add(h);
-      } else if (shiftType.includes('2 смена')) {
+      } else if (s.includes('2 смена')) {
         const morningEnd = totalHours <= 7 ? 12 : 13;
         for (let h = 8; h < morningEnd; h++) hours.add(h);
         for (let h = 18; h < 22; h++) hours.add(h);
@@ -254,7 +253,7 @@
 
         let dayValue = '';
         if (schedOp && isTodayInSchedule) {
-          dayValue = schedOp.schedule[dayNum] || '';
+          dayValue = (schedOp.schedule[dayNum] || '').trim();
         }
 
         const isFreeSchedule = !schedOp || schedOp.color === 'white' || schedOp.color === 'blue';
