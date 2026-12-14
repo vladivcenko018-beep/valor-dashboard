@@ -29,6 +29,14 @@ def init_db():
         approved_sum REAL,
         last_update TEXT
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS hourly_leads (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT,
+        date TEXT,
+        hour INTEGER,
+        count INTEGER,
+        UNIQUE(username, date, hour)
+    )''')
     c.execute('''CREATE TABLE IF NOT EXISTS sync_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT,
@@ -94,3 +102,42 @@ def get_stats():
     
     conn.close()
     return {"statuses": statuses, "leads": leads}
+
+@app.post("/api/add_hourly")
+async def add_hourly(request: Request):
+    data = await request.json()
+    username = data.get('username')
+    date = data.get('date')
+    hour = data.get('hour')
+    count = data.get('count', 0)
+    
+    if not username or not date or hour is None:
+        return {"status": "error", "message": "missing fields"}
+    
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('''INSERT INTO hourly_leads (username, date, hour, count)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(username, date, hour) DO UPDATE SET
+                 count = count + excluded.count''',
+              (username, date, hour, count))
+    conn.commit()
+    conn.close()
+    return {"status": "ok"}
+
+@app.get("/api/hourly")
+def get_hourly(date: str = None):
+    if not date:
+        date = datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT username, hour, count FROM hourly_leads WHERE date = ?', (date,))
+    rows = c.fetchall()
+    conn.close()
+    
+    result = {}
+    for username, hour, count in rows:
+        if username not in result:
+            result[username] = {}
+        result[username][hour] = count
+    return {"date": date, "data": result}
