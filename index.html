@@ -10,14 +10,18 @@
     button { padding: 8px 14px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; }
     button:hover { background: #0056b3; }
     input { padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
-    table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
-    th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+    table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 30px; }
+    th, td { border: 1px solid #ddd; padding: 6px; text-align: center; font-size: 13px; }
     th { background: #007bff; color: #fff; }
     .online { color: green; font-weight: bold; }
     .offline { color: red; }
     .pct-good { color: green; font-weight: bold; }
     .pct-bad { color: red; }
     #status { color: #666; font-size: 13px; }
+    .hourly-table th { background: #17a2b8; }
+    .hourly-cell { min-width: 40px; }
+    .hourly-nonzero { background: #d4edda; font-weight: bold; }
+    h2 { color: #333; margin-top: 30px; }
   </style>
 </head>
 <body>
@@ -29,6 +33,7 @@
     <span id="status">Загрузка...</span>
   </div>
 
+  <h2>Сводка на сегодня</h2>
   <table>
     <thead>
       <tr>
@@ -43,6 +48,12 @@
     <tbody id="tbody">
       <tr><td colspan="6">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
     </tbody>
+  </table>
+
+  <h2>Почасовая активность (approved)</h2>
+  <table class="hourly-table">
+    <thead id="hourly-head"></thead>
+    <tbody id="hourly-body"></tbody>
   </table>
 
   <script>
@@ -72,7 +83,6 @@
         const statuses = data.statuses || [];
         const leads = data.leads || [];
 
-        // Склеиваем по имени
         const map = {};
         statuses.forEach(s => {
           map[s.name] = { name: s.name, isOnline: s.isOnline, shiftTime: s.shiftTime, approved: 0, approved_pct: 0, approved_sum: 0 };
@@ -93,36 +103,70 @@
 
         if (rows.length === 0) {
           tbody.innerHTML = '<tr><td colspan="6">Нет данных</td></tr>';
-          document.getElementById('status').textContent = 'Данных нет';
-          return;
+        } else {
+          rows.forEach(op => {
+            const tr = document.createElement('tr');
+            const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
+            const statusClass = op.isOnline ? 'online' : 'offline';
+            const pctClass = op.approved_pct >= 20 ? 'pct-good' : 'pct-bad';
+            tr.innerHTML = `
+              <td>${op.name}</td>
+              <td class="${statusClass}">${statusText}</td>
+              <td>${op.shiftTime}</td>
+              <td>${op.approved}</td>
+              <td class="${pctClass}">${op.approved_pct.toFixed(1)}%</td>
+              <td>${op.approved_sum.toLocaleString('ru-RU')}</td>
+            `;
+            tbody.appendChild(tr);
+          });
         }
 
-        rows.forEach(op => {
-          const tr = document.createElement('tr');
-          const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
-          const statusClass = op.isOnline ? 'online' : 'offline';
-          const pctClass = op.approved_pct >= 20 ? 'pct-good' : 'pct-bad';
-
-          tr.innerHTML = `
-            <td>${op.name}</td>
-            <td class="${statusClass}">${statusText}</td>
-            <td>${op.shiftTime}</td>
-            <td>${op.approved}</td>
-            <td class="${pctClass}">${op.approved_pct.toFixed(1)}%</td>
-            <td>${op.approved_sum.toLocaleString('ru-RU')}</td>
-          `;
-          tbody.appendChild(tr);
-        });
-
+        await loadHourly(apiUrl);
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
       }
     }
 
-    document.getElementById('refresh').addEventListener('click', loadData);
+    async function loadHourly(apiUrl) {
+      try {
+        const res = await fetch(`${apiUrl}/api/hourly`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const hourly = data.data || {};
 
-    // Автообновление каждые 5 минут
+        const hours = [];
+        for (let h = 7; h <= 23; h++) hours.push(h);
+
+        const head = document.getElementById('hourly-head');
+        head.innerHTML = '<tr><th>Оператор</th>' + hours.map(h => `<th>${h}-${h+1}</th>`).join('') + '</tr>';
+
+        const body = document.getElementById('hourly-body');
+        body.innerHTML = '';
+
+        const users = Object.keys(hourly);
+        if (users.length === 0) {
+          body.innerHTML = `<tr><td colspan="${hours.length + 1}">Пока нет почасовых данных</td></tr>`;
+          return;
+        }
+
+        users.forEach(user => {
+          const tr = document.createElement('tr');
+          let cells = `<td>${user}</td>`;
+          hours.forEach(h => {
+            const count = hourly[user][h] || 0;
+            const cls = count > 0 ? 'hourly-cell hourly-nonzero' : 'hourly-cell';
+            cells += `<td class="${cls}">${count || ''}</td>`;
+          });
+          tr.innerHTML = cells;
+          body.appendChild(tr);
+        });
+      } catch (e) {
+        console.error('Ошибка почасовой:', e);
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', loadData);
     setInterval(loadData, 5 * 60 * 1000);
   </script>
 </body>
