@@ -2,84 +2,61 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>Valor Dashboard</title>
+  <title>Valor Journal</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 20px; margin: 0; }
-    h1 { color: #333; }
-    h2 { color: #333; margin-top: 30px; }
-    .controls { margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    button { padding: 8px 14px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; }
+    body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 15px; margin: 0; font-size: 12px; }
+    h1 { color: #333; font-size: 20px; margin-bottom: 10px; }
+    .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button { padding: 6px 12px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; font-size: 12px; }
     button:hover { background: #0056b3; }
-    input, textarea { padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; }
-    textarea { width: 100%; height: 120px; }
-    table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 30px; }
-    th, td { border: 1px solid #ddd; padding: 6px; text-align: center; font-size: 13px; }
-    th { background: #007bff; color: #fff; }
-    .online { color: green; font-weight: bold; }
-    .offline { color: red; }
-    .pct-good { color: green; font-weight: bold; }
-    .pct-bad { color: red; }
-    #status { color: #666; font-size: 13px; }
-    .hourly-table th { background: #17a2b8; }
-    .hourly-cell { min-width: 40px; }
-    .hourly-nonzero { background: #d4edda; font-weight: bold; }
-    .sched-good { background: #d4edda; }
-    .sched-bad { background: #f8d7da; color: #721c24; font-weight: bold; }
-    .sched-off { background: #e2e3e5; color: #6c757d; }
-    .sched-free { background: #d1ecf1; color: #0c5460; }
-    .schedule-box { margin-bottom: 20px; }
-    .schedule-box label { font-weight: bold; display: block; margin-bottom: 5px; }
+    input, textarea { padding: 5px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; font-size: 12px; }
+    textarea { width: 100%; height: 90px; }
+    .schedule-box { margin-bottom: 15px; }
+    .schedule-box label { font-weight: bold; display: block; margin-bottom: 4px; }
+    #status { color: #666; font-size: 12px; }
+
+    table { border-collapse: collapse; background: #fff; width: 100%; table-layout: fixed; }
+    th, td { border: 1px solid #999; padding: 3px 4px; text-align: center; overflow: hidden; white-space: nowrap; }
+    th { background: #f0f0f0; font-weight: bold; font-size: 11px; }
+    td.name { text-align: left; font-weight: bold; width: 150px; background: #fff3cd; }
+    td.vyh { background: #9e9e9e; color: #fff; font-weight: bold; }
+    td.green { background: #8bc34a; }
+    td.red { background: #e53935; color: #fff; font-weight: bold; }
+    td.yellow { background: #ffeb3b; }
+    td.total { font-weight: bold; background: #e0e0e0; }
+    td.eff-good { background: #2e7d32; color: #fff; font-weight: bold; }
+    td.eff-mid { background: #fbc02d; }
+    td.eff-bad { background: #c62828; color: #fff; font-weight: bold; }
+    .hour-cell { width: 32px; font-size: 11px; }
+    .header-row th { background: #fff; border: 1px solid #999; }
   </style>
 </head>
 <body>
-  <h1>📊 Valor Dashboard</h1>
+  <h1>📊 Журнал активности</h1>
+
   <div class="controls">
-    <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 350px;" />
+    <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 320px;" />
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
     <span id="status">Загрузка...</span>
   </div>
 
-  <h2>График</h2>
   <div class="schedule-box">
-    <label>Текущая неделя (вставь текст):</label>
-    <textarea id="scheduleCurrent" placeholder="Вставь график текущей недели сюда..."></textarea>
-    <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
-  </div>
-  <div class="schedule-box">
-    <label>Следующая неделя (вставь текст):</label>
-    <textarea id="scheduleNext" placeholder="Вставь график следующей недели сюда..."></textarea>
-    <button id="saveScheduleNext">Сохранить следующую неделю</button>
+    <label>График на текущую неделю (вставь текст):</label>
+    <textarea id="scheduleCurrent" placeholder="Вставь график сюда..."></textarea>
+    <button id="saveScheduleCurrent">Сохранить график</button>
   </div>
 
-  <h2>Сводка на сегодня</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Оператор</th>
-        <th>Статус</th>
-        <th>Смена</th>
-        <th>Approved</th>
-        <th>Approved %</th>
-        <th>Сумма approved</th>
-        <th>По графику</th>
-      </tr>
-    </thead>
-    <tbody id="tbody">
-      <tr><td colspan="7">Нажми "Обновить данные", чтобы подтянуть список.</td></tr>
-    </tbody>
-  </table>
-
-  <h2>Почасовая активность (approved)</h2>
-  <table class="hourly-table">
-    <thead id="hourly-head"></thead>
-    <tbody id="hourly-body"></tbody>
+  <table id="journal">
+    <thead id="journal-head"></thead>
+    <tbody id="journal-body"></tbody>
+    <tfoot id="journal-foot"></tfoot>
   </table>
 
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
-    const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
-    const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
+    const SCHEDULE_KEY = 'valor_schedule_current';
+    const HOURS = Array.from({ length: 17 }, (_, i) => i + 7); // 7..23
 
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
@@ -95,17 +72,15 @@
       const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
       const result = { days: [], operators: {} };
 
-      // Ищем строку с датами (числа 14, 15, ...)
       for (const line of lines) {
         const parts = line.split(/[\t\s]+/).filter(Boolean);
-        const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p));
+        const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
         if (dayNumbers.length >= 5) {
           result.days = dayNumbers;
           break;
         }
       }
 
-      // Парсим строки операторов (начинаются с цвета, потом логин, потом смены)
       const colorMap = {
         'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
         'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
@@ -135,18 +110,11 @@
     document.getElementById('saveScheduleCurrent').addEventListener('click', () => {
       const text = document.getElementById('scheduleCurrent').value;
       const parsed = parseSchedule(text);
-      localStorage.setItem(SCHEDULE_CURRENT_KEY, JSON.stringify(parsed));
-      alert(`Сохранено операторов: ${Object.keys(parsed.operators).length}, дней: ${parsed.days.length}`);
+      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(parsed));
+      alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
 
-    document.getElementById('saveScheduleNext').addEventListener('click', () => {
-      const text = document.getElementById('scheduleNext').value;
-      const parsed = parseSchedule(text);
-      localStorage.setItem(SCHEDULE_NEXT_KEY, JSON.stringify(parsed));
-      alert(`Сохранено операторов: ${Object.keys(parsed.operators).length}, дней: ${parsed.days.length}`);
-    });
-
-    // ===== ЗАГРУЗКА ДАННЫХ =====
+    // ===== ЗАГРУЗКА =====
     async function loadData() {
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) {
@@ -156,121 +124,168 @@
       document.getElementById('status').textContent = 'Загрузка...';
 
       try {
-        const res = await fetch(`${apiUrl}/api/stats`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const resStats = await fetch(`${apiUrl}/api/stats`);
+        if (!resStats.ok) throw new Error(`HTTP ${resStats.status}`);
+        const stats = await resStats.json();
 
-        const statuses = data.statuses || [];
-        const leads = data.leads || [];
-
-        const map = {};
-        statuses.forEach(s => {
-          map[s.name] = { name: s.name, isOnline: s.isOnline, shiftTime: s.shiftTime, approved: 0, approved_pct: 0, approved_sum: 0 };
-        });
-        leads.forEach(l => {
-          if (!map[l.username]) {
-            map[l.username] = { name: l.username, isOnline: false, shiftTime: '00:00', approved: 0, approved_pct: 0, approved_sum: 0 };
-          }
-          map[l.username].approved = l.approved;
-          map[l.username].approved_pct = l.approved_pct;
-          map[l.username].approved_sum = l.approved_sum;
-        });
-
-        // Загружаем график
-        const schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
-        const schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {} };
         const today = new Date();
-        const dayStr = today.getDate().toString();
-        const isTodayInSchedule = schedule.days.includes(dayStr);
+        const dateStr = today.toISOString().slice(0, 10);
+        const dayNum = today.getDate().toString();
 
-        const rows = Object.values(map).sort((a, b) => b.approved - a.approved);
+        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${dateStr}`);
+        const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
+        const hourly = hourlyData.data || {};
 
-        const tbody = document.getElementById('tbody');
-        tbody.innerHTML = '';
+        const schedRaw = localStorage.getItem(SCHEDULE_KEY);
+        const schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {} };
+        const isTodayInSchedule = schedule.days.includes(dayNum);
 
-        if (rows.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="7">Нет данных</td></tr>';
-        } else {
-          rows.forEach(op => {
-            const tr = document.createElement('tr');
-            const statusText = op.isOnline ? 'В СЕТИ' : 'НЕ В СЕТИ';
-            const statusClass = op.isOnline ? 'online' : 'offline';
-            const pctClass = op.approved_pct >= 20 ? 'pct-good' : 'pct-bad';
+        const statuses = stats.statuses || [];
+        const leads = stats.leads || [];
 
-            // Определяем статус по графику
-            let schedText = '-';
-            let schedClass = '';
-            if (isTodayInSchedule && schedule.operators[op.name]) {
-              const dayValue = schedule.operators[op.name].schedule[dayStr] || '';
-              schedText = dayValue || '-';
-              if (dayValue === 'выходной' || dayValue === 'бол' || dayValue === 'отп') {
-                schedClass = 'sched-off';
-              } else if (dayValue === '?' || dayValue === '') {
-                schedClass = 'sched-free';
-              } else {
-                // смена
-                if (op.isOnline) schedClass = 'sched-good';
-                else schedClass = 'sched-bad';
-              }
-            }
+        const statusMap = {};
+        statuses.forEach(s => statusMap[s.name] = s);
+        const leadsMap = {};
+        leads.forEach(l => leadsMap[l.username] = l);
 
-            tr.innerHTML = `
-              <td>${op.name}</td>
-              <td class="${statusClass}">${statusText}</td>
-              <td>${op.shiftTime}</td>
-              <td>${op.approved}</td>
-              <td class="${pctClass}">${op.approved_pct.toFixed(1)}%</td>
-              <td>${op.approved_sum.toLocaleString('ru-RU')}</td>
-              <td class="${schedClass}">${schedText}</td>
-            `;
-            tbody.appendChild(tr);
-          });
-        }
+        // Все операторы: из графика + из CRM
+        const allUsers = new Set();
+        Object.keys(schedule.operators).forEach(u => allUsers.add(u));
+        statuses.forEach(s => allUsers.add(s.name));
+        leads.forEach(l => allUsers.add(l.username));
 
-        await loadHourly(apiUrl);
+        renderJournal(allUsers, statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, hourly);
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
       }
     }
 
-    async function loadHourly(apiUrl) {
-      try {
-        const today = new Date().toISOString().slice(0, 10);
-        const res = await fetch(`${apiUrl}/api/hourly?date=${today}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const hourly = data.data || {};
+    // ===== РЕНДЕР ТАБЛИЦЫ =====
+    function renderJournal(allUsers, statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, hourly) {
+      const head = document.getElementById('journal-head');
+      const body = document.getElementById('journal-body');
+      const foot = document.getElementById('journal-foot');
 
-        const hours = [];
-        for (let h = 7; h <= 23; h++) hours.push(h);
+      // Шапка
+      head.innerHTML = `
+        <tr class="header-row">
+          <th rowspan="2" style="width:150px;">ФИО</th>
+          ${HOURS.map(h => `<th class="hour-cell">${String(h).padStart(2,'0')}-${String(h+1).padStart(2,'0')}</th>`).join('')}
+          <th rowspan="2">итого<br>лидов</th>
+          <th rowspan="2">часов<br>в смене</th>
+          <th rowspan="2">эффективность<br>оператора</th>
+        </tr>
+      `;
 
-        const head = document.getElementById('hourly-head');
-        head.innerHTML = '<tr><th>Оператор</th>' + hours.map(h => `<th>${h}-${h+1}</th>`).join('') + '</tr>';
+      body.innerHTML = '';
+      foot.innerHTML = '';
 
-        const body = document.getElementById('hourly-body');
-        body.innerHTML = '';
+      const hourTotals = {};
+      HOURS.forEach(h => hourTotals[h] = 0);
+      let totalLeads = 0;
+      let totalHours = 0;
 
-        const users = Object.keys(hourly);
-        if (users.length === 0) {
-          body.innerHTML = `<tr><td colspan="${hours.length + 1}">Пока нет почасовых данных</td></tr>`;
-          return;
+      // Сортируем: сначала по графику (цвет), потом остальные
+      const orderedUsers = Array.from(allUsers).sort((a, b) => {
+        const sa = schedule.operators[a];
+        const sb = schedule.operators[b];
+        if (sa && !sb) return -1;
+        if (!sa && sb) return 1;
+        return a.localeCompare(b);
+      });
+
+      orderedUsers.forEach(username => {
+        const tr = document.createElement('tr');
+        const schedOp = schedule.operators[username];
+        const status = statusMap[username];
+        const lead = leadsMap[username];
+        const hourlyData = hourly[username] || {};
+
+        const isOnline = status ? status.isOnline : false;
+
+        // Определяем, должен ли работать сегодня
+        let dayValue = '';
+        if (schedOp && isTodayInSchedule) {
+          dayValue = schedOp.schedule[dayNum] || '';
         }
 
-        users.forEach(user => {
-          const tr = document.createElement('tr');
-          let cells = `<td>${user}</td>`;
-          hours.forEach(h => {
-            const count = hourly[user][h] || 0;
-            const cls = count > 0 ? 'hourly-cell hourly-nonzero' : 'hourly-cell';
-            cells += `<td class="${cls}">${count || ''}</td>`;
-          });
-          tr.innerHTML = cells;
-          body.appendChild(tr);
+        const isDayOff = ['выходной', 'бол', 'отп', '?', ''].includes(dayValue);
+        const shouldWork = !isDayOff && dayValue !== '';
+
+        // Ячейка имени
+        let nameClass = 'name';
+        if (schedOp) {
+          if (schedOp.color === 'orange') nameClass += ' orange';
+          else if (schedOp.color === 'green') nameClass += ' green';
+          else if (schedOp.color === 'yellow') nameClass += ' yellow';
+          else if (schedOp.color === 'gray') nameClass += ' gray';
+          else if (schedOp.color === 'blue') nameClass += ' blue';
+        }
+        tr.innerHTML = `<td class="${nameClass}">${username}</td>`;
+
+        // Часы
+        let hoursInShift = 0;
+        HOURS.forEach(h => {
+          const count = hourlyData[h] || 0;
+          const td = document.createElement('td');
+          td.className = 'hour-cell';
+
+          if (shouldWork) {
+            if (count > 0) {
+              td.textContent = count;
+              td.classList.add('green');
+              hourTotals[h] += count;
+              totalLeads += count;
+            } else {
+              // если смена, но нет лидов — пусто или 0
+              td.textContent = '';
+              td.classList.add('red'); // красный, если должен работать, но лидов нет? 
+            }
+            hoursInShift++;
+          } else {
+            td.textContent = 'ВЫХ';
+            td.classList.add('vyh');
+          }
+          tr.appendChild(td);
         });
-      } catch (e) {
-        console.error('Ошибка почасовой:', e);
-      }
+
+        // Итого лидов
+        const rowTotal = HOURS.reduce((sum, h) => sum + (hourlyData[h] || 0), 0);
+        const totalTd = document.createElement('td');
+        totalTd.className = 'total';
+        totalTd.textContent = rowTotal;
+        tr.appendChild(totalTd);
+
+        // Часов в смене
+        const hoursTd = document.createElement('td');
+        hoursTd.className = 'total';
+        hoursTd.textContent = hoursInShift;
+        tr.appendChild(hoursTd);
+        totalHours += hoursInShift;
+
+        // Эффективность
+        const eff = hoursInShift > 0 ? (rowTotal / hoursInShift) : 0;
+        const effTd = document.createElement('td');
+        effTd.textContent = eff.toFixed(2);
+        if (eff >= 1.2) effTd.className = 'eff-good';
+        else if (eff >= 0.7) effTd.className = 'eff-mid';
+        else effTd.className = 'eff-bad';
+        tr.appendChild(effTd);
+
+        body.appendChild(tr);
+      });
+
+      // Нижние строки
+      foot.innerHTML = `
+        <tr>
+          <td class="name">итого лидов за час</td>
+          ${HOURS.map(h => `<td class="total">${hourTotals[h]}</td>`).join('')}
+          <td class="total">${totalLeads}</td>
+          <td class="total">${totalHours}</td>
+          <td></td>
+        </tr>
+      `;
     }
 
     document.getElementById('refresh').addEventListener('click', loadData);
