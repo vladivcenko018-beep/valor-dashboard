@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <title>Valor Journal</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 15px; margin: 0; font-size: 12px; }
     h1 { color: #333; font-size: 20px; margin-bottom: 10px; }
     .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     button { padding: 6px 12px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; font-size: 12px; }
     button:hover { background: #0056b3; }
-    input, textarea { padding: 5px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; font-size: 12px; }
-    textarea { width: 100%; height: 90px; }
-    .schedule-box { margin-bottom: 15px; }
-    .schedule-box label { font-weight: bold; display: block; margin-bottom: 4px; }
+    input { padding: 5px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; font-size: 12px; }
+    .schedule-box { margin-bottom: 15px; padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+    .schedule-box label { font-weight: bold; display: block; margin-bottom: 6px; }
     #status { color: #666; font-size: 12px; }
 
     table { border-collapse: collapse; background: #fff; width: 100%; table-layout: fixed; }
@@ -47,14 +47,14 @@
   </div>
 
   <div class="schedule-box">
-    <label>График на текущую неделю (вставь текст из Excel):</label>
-    <textarea id="scheduleCurrent" placeholder="Вставь график сюда..."></textarea>
+    <label>График на текущую неделю (выбери файл .xlsx или .csv):</label>
+    <input type="file" id="fileCurrent" accept=".xlsx,.xls,.csv" />
     <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
   </div>
 
   <div class="schedule-box">
-    <label>График на следующую неделю (вставь текст из Excel):</label>
-    <textarea id="scheduleNext" placeholder="Вставь график следующей недели сюда..."></textarea>
+    <label>График на следующую неделю (выбери файл .xlsx или .csv):</label>
+    <input type="file" id="fileNext" accept=".xlsx,.xls,.csv" />
     <button id="saveScheduleNext">Сохранить следующую неделю</button>
   </div>
 
@@ -79,14 +79,13 @@
       alert('URL API сохранён');
     });
 
-    // ===== ПАРСЕР ГРАФИКА =====
-    function parseSchedule(text) {
-      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    // ===== ПАРСЕР ГРАФИКА ИЗ МАССИВА СТРОК =====
+    function parseScheduleRows(rows) {
       const result = { days: [], operators: {}, order: [] };
 
       // Ищем строку с датами
-      for (const line of lines) {
-        const parts = line.split(/[\t\s]+/).filter(Boolean);
+      for (const row of rows) {
+        const parts = row.map(c => String(c ?? '').trim()).filter(Boolean);
         const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
         if (dayNumbers.length >= 5) {
           result.days = dayNumbers;
@@ -100,9 +99,8 @@
         'белый': 'white', 'голубой': 'blue'
       };
 
-      for (const line of lines) {
-        // Разбиваем по табам ИЛИ по 2+ пробелам
-        const parts = line.split(/\t+|\s{2,}/).map(p => p.trim()).filter(Boolean);
+      for (const row of rows) {
+        const parts = row.map(c => String(c ?? '').trim());
         if (parts.length < 3) continue;
         const first = parts[0].toLowerCase();
         if (!colorMap[first]) continue;
@@ -115,23 +113,38 @@
         for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
           schedule[result.days[i]] = parts[i + 2];
         }
-        result.operators[username] = { color, schedule, hours: parts[parts.length - 2] || 8 };
+        const hours = parts[parts.length - 2] || '8';
+        const note = parts[parts.length - 1] || '';
+        result.operators[username] = { color, schedule, hours, note };
         result.order.push(username);
       }
 
       return result;
     }
 
-    document.getElementById('saveScheduleCurrent').addEventListener('click', () => {
-      const text = document.getElementById('scheduleCurrent').value;
-      const parsed = parseSchedule(text);
+    // ===== ЧТЕНИЕ ФАЙЛА =====
+    async function readFile(file) {
+      const data = await file.arrayBuffer();
+      const workbook = XLSX.read(data, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      return rows;
+    }
+
+    document.getElementById('saveScheduleCurrent').addEventListener('click', async () => {
+      const file = document.getElementById('fileCurrent').files[0];
+      if (!file) return alert('Выбери файл');
+      const rows = await readFile(file);
+      const parsed = parseScheduleRows(rows);
       localStorage.setItem(SCHEDULE_CURRENT_KEY, JSON.stringify(parsed));
       alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
 
-    document.getElementById('saveScheduleNext').addEventListener('click', () => {
-      const text = document.getElementById('scheduleNext').value;
-      const parsed = parseSchedule(text);
+    document.getElementById('saveScheduleNext').addEventListener('click', async () => {
+      const file = document.getElementById('fileNext').files[0];
+      if (!file) return alert('Выбери файл');
+      const rows = await readFile(file);
+      const parsed = parseScheduleRows(rows);
       localStorage.setItem(SCHEDULE_NEXT_KEY, JSON.stringify(parsed));
       alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
@@ -175,7 +188,6 @@
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
-        // Выбираем график: текущая неделя, если сегодня есть в днях; иначе следующая
         let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
         let schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
 
