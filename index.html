@@ -28,7 +28,6 @@
     td.eff-bad { background: #c62828; color: #fff; font-weight: bold; }
     .hour-cell { width: 32px; font-size: 11px; }
 
-    /* Цвета строк операторов */
     .op-orange { background: #ffb74d; }
     .op-green { background: #8bc34a; }
     .op-yellow { background: #fff176; }
@@ -121,7 +120,7 @@
       alert(`Сохранено: операторов ${Object.keys(parsed.operators).length}, дней ${parsed.days.length}`);
     });
 
-    // ===== ОПРЕДЕЛЕНИЕ ЧАСОВ СМЕНЫ =====
+    // ===== ЧАСЫ СМЕНЫ =====
     function getShiftHours(shiftType, totalHours) {
       const hours = new Set();
       if (!shiftType) return hours;
@@ -200,8 +199,8 @@
 
       const hourTotals = {};
       HOURS.forEach(h => hourTotals[h] = 0);
-      let totalLeads = 0;
-      let totalHours = 0;
+      let totalLeadsAll = 0;
+      let totalHoursAll = 0;
 
       const ordered = [...schedule.order];
       const allUsers = new Set([...Object.keys(statusMap), ...Object.keys(leadsMap), ...Object.keys(schedule.operators)]);
@@ -215,7 +214,6 @@
 
         const isOnline = status ? status.isOnline : false;
 
-        // День в графике
         let dayValue = '';
         if (schedOp && isTodayInSchedule) {
           dayValue = schedOp.schedule[dayNum] || '';
@@ -249,7 +247,7 @@
               td.classList.add('green');
               hourTotals[h] += count;
               rowTotal += count;
-              totalLeads += count;
+              totalLeadsAll += count;
             } else if (isOnline && isDayOff && !isFreeSchedule) {
               td.textContent = '';
               td.classList.add('green');
@@ -260,15 +258,12 @@
           } else {
             const inShift = shiftHours.has(h);
             if (inShift) {
-              if (count > 0) {
-                td.textContent = count;
-              }
-              // зеленый, если в смене (онлайн)
+              if (count > 0) td.textContent = count;
               if (isOnline) td.classList.add('green');
               else td.classList.add('red');
               hourTotals[h] += count;
               rowTotal += count;
-              totalLeads += count;
+              totalLeadsAll += count;
               hoursInShift++;
             } else {
               if (count > 0) {
@@ -276,7 +271,7 @@
                 td.classList.add('green');
                 hourTotals[h] += count;
                 rowTotal += count;
-                totalLeads += count;
+                totalLeadsAll += count;
               } else {
                 td.textContent = 'ВЫХ';
                 td.classList.add('vyh');
@@ -295,7 +290,7 @@
         hoursTd.className = 'total';
         hoursTd.textContent = hoursInShift;
         tr.appendChild(hoursTd);
-        totalHours += hoursInShift;
+        totalHoursAll += hoursInShift;
 
         const eff = hoursInShift > 0 ? (rowTotal / hoursInShift) : 0;
         const effTd = document.createElement('td');
@@ -312,8 +307,8 @@
         <tr>
           <td class="name">итого лидов за час</td>
           ${HOURS.map(h => `<td class="total">${hourTotals[h]}</td>`).join('')}
-          <td class="total">${totalLeads}</td>
-          <td class="total">${totalHours}</td>
+          <td class="total">${totalLeadsAll}</td>
+          <td class="total">${totalHoursAll}</td>
           <td></td>
         </tr>
       `;
