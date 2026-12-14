@@ -68,7 +68,7 @@
     const API_STORAGE_KEY = 'valor_api_url';
     const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
     const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
-    const HOURS = Array.from({ length: 17 }, (_, i) => i + 7);
+    const HOURS_ALL = Array.from({ length: 17 }, (_, i) => i + 7);
 
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
@@ -79,7 +79,7 @@
       alert('URL API сохранён');
     });
 
-    // ===== ПАРСЕР ГРАФИКА ИЗ МАССИВА СТРОК =====
+    // ===== ПАРСЕР ГРАФИКА =====
     function parseScheduleRows(rows) {
       const result = { days: [], operators: {}, order: [] };
 
@@ -125,8 +125,7 @@
       const data = await file.arrayBuffer();
       const workbook = XLSX.read(data, { type: 'array' });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-      return rows;
+      return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
     }
 
     document.getElementById('saveScheduleCurrent').addEventListener('click', async () => {
@@ -182,11 +181,13 @@
         const today = new Date();
         const dateStr = today.toISOString().slice(0, 10);
         const dayNum = today.getDate().toString();
+        const currentHour = today.getHours();
 
         const resHourly = await fetch(`${apiUrl}/api/hourly?date=${dateStr}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
+        // Выбираем график
         let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
         let schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
 
@@ -208,7 +209,7 @@
         const leadsMap = {};
         leads.forEach(l => leadsMap[l.username] = l);
 
-        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, hourly);
+        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly);
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
@@ -216,10 +217,13 @@
     }
 
     // ===== РЕНДЕР =====
-    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, hourly) {
+    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly) {
       const head = document.getElementById('journal-head');
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
+
+      // Часы только до текущего
+      const HOURS = HOURS_ALL.filter(h => h <= currentHour);
 
       head.innerHTML = `
         <tr>
@@ -279,15 +283,17 @@
           td.className = 'hour-cell';
 
           if (isFreeSchedule || isDayOff) {
+            // Свободный график или выходной
             if (count > 0) {
               td.textContent = count;
               td.classList.add('green');
               hourTotals[h] += count;
               rowTotal += count;
               totalLeadsAll += count;
-            } else if (isOnline && isDayOff && !isFreeSchedule) {
-              td.textContent = '';
+              hoursInShift++;
+            } else if (isOnline && h === currentHour) {
               td.classList.add('green');
+              hoursInShift++;
             } else {
               td.textContent = 'ВЫХ';
               td.classList.add('vyh');
@@ -309,10 +315,8 @@
                 hourTotals[h] += count;
                 rowTotal += count;
                 totalLeadsAll += count;
-              } else {
-                td.textContent = 'ВЫХ';
-                td.classList.add('vyh');
               }
+              // вне смены — белым (пусто)
             }
           }
           tr.appendChild(td);
@@ -353,6 +357,8 @@
 
     document.getElementById('refresh').addEventListener('click', loadData);
     setInterval(loadData, 5 * 60 * 1000);
+
+    // Восстанавливаем график при загрузке (уже в localStorage)
   </script>
 </body>
 </html>
