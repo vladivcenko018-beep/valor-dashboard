@@ -367,12 +367,12 @@
                 isGreen = true;
               }
             } else {
+              // вне смены — белым, красный не ставим
               if (count > 0) {
                 td.textContent = count;
                 isGreen = true;
-              } else if (saved) {
-                if (saved.status === 'green') isGreen = true;
-                else if (saved.status === 'red') td.classList.add('red');
+              } else if (saved && saved.status === 'green') {
+                isGreen = true;
               }
             }
           }
