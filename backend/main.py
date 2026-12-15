@@ -28,8 +28,14 @@ def init_db():
         total INTEGER,
         approved_pct REAL,
         approved_sum REAL,
+        cancel_vh INTEGER DEFAULT 0,
         last_update TEXT
     )''')
+    # миграция: если cancel_vh ещё нет
+    try:
+        c.execute('ALTER TABLE leads ADD COLUMN cancel_vh INTEGER DEFAULT 0')
+    except Exception:
+        pass
     c.execute('''CREATE TABLE IF NOT EXISTS hourly_leads (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT,
@@ -87,15 +93,17 @@ async def sync(request: Request):
                   (s['name'], 1 if s['isOnline'] else 0, s['shiftTime'], now))
     
     for l in leads:
-        c.execute('''INSERT INTO leads (username, approved, total, approved_pct, approved_sum, last_update)
-                     VALUES (?, ?, ?, ?, ?, ?)
+        c.execute('''INSERT INTO leads (username, approved, total, approved_pct, approved_sum, cancel_vh, last_update)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)
                      ON CONFLICT(username) DO UPDATE SET
                      approved=excluded.approved,
                      total=excluded.total,
                      approved_pct=excluded.approved_pct,
                      approved_sum=excluded.approved_sum,
+                     cancel_vh=excluded.cancel_vh,
                      last_update=excluded.last_update''',
-                  (l['username'], l['approved'], l['total'], l['approved_pct'], l['approved_sum'], now))
+                  (l['username'], l['approved'], l['total'], l['approved_pct'],
+                   l['approved_sum'], l.get('cancel_vh', 0), now))
     
     c.execute('INSERT INTO sync_log (timestamp, statuses_count, leads_count) VALUES (?, ?, ?)',
               (now, len(statuses), len(leads)))
@@ -112,8 +120,9 @@ def get_stats():
     c.execute('SELECT username, is_online, shift_time FROM statuses')
     statuses = [{'name': r[0], 'isOnline': bool(r[1]), 'shiftTime': r[2]} for r in c.fetchall()]
     
-    c.execute('SELECT username, approved, total, approved_pct, approved_sum FROM leads')
-    leads = [{'username': r[0], 'approved': r[1], 'total': r[2], 'approved_pct': r[3], 'approved_sum': r[4]} for r in c.fetchall()]
+    c.execute('SELECT username, approved, total, approved_pct, approved_sum, cancel_vh FROM leads')
+    leads = [{'username': r[0], 'approved': r[1], 'total': r[2], 'approved_pct': r[3],
+              'approved_sum': r[4], 'cancel_vh': r[5]} for r in c.fetchall()]
     
     conn.close()
     return {"statuses": statuses, "leads": leads}
@@ -172,12 +181,11 @@ async def set_hourly_status(request: Request):
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
     
-    # Проверяем, был ли уже green (и не manual)
-    c.execute('SELECT status, manual FROM hourly_status WHERE username=? AND date=? AND hour=?', (username, date, hour))
+    c.execute('SELECT status, manual FROM hourly_status WHERE username=? AND date=? AND hour=?',
+              (username, date, hour))
     row = c.fetchone()
     
     if row and row[0] == 'green' and row[1] == 0 and status != 'green':
-        # не меняем green на red
         pass
     else:
         c.execute('''INSERT INTO hourly_status (username, date, hour, status, manual)
@@ -235,11 +243,6 @@ async def save_schedule(request: Request):
     data = await request.json()
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS schedule (
-        id INTEGER PRIMARY KEY,
-        data TEXT,
-        updated_at TEXT
-    )''')
     now = datetime.now().isoformat()
     c.execute('INSERT OR REPLACE INTO schedule (id, data, updated_at) VALUES (1, ?, ?)',
               (json.dumps(data, ensure_ascii=False), now))
