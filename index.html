@@ -27,9 +27,9 @@
     td.eff-good { background: #2e7d32; color: #fff; font-weight: bold; }
     td.eff-mid { background: #fbc02d; }
     td.eff-bad { background: #c62828; color: #fff; font-weight: bold; }
-    .hour-cell { width: 32px; font-size: 11px; cursor: pointer; user-select: none; }
+    .hour-cell { width: 32px; font-size: 11px; cursor: pointer; }
     .hour-cell:hover { outline: 2px solid #007bff; }
-    .hour-cell.selected { outline: 3px solid #ff9800; outline-offset: -2px; }
+    .hour-cell.editing { background: #fff; outline: 2px solid #007bff; }
 
     .op-orange { background: #ffb74d; }
     .op-green { background: #8bc34a; }
@@ -37,32 +37,6 @@
     .op-gray { background: #b0bec5; }
     .op-white { background: #ffffff; }
     .op-blue { background: #4fc3f7; }
-
-    .bulk-bar {
-      position: fixed;
-      bottom: 0; left: 0; right: 0;
-      background: #333;
-      color: #fff;
-      padding: 10px;
-      display: none;
-      gap: 10px;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      z-index: 1000;
-    }
-    .bulk-bar.visible { display: flex; }
-    .bulk-bar button { background: #555; }
-    .bulk-bar button.green { background: #8bc34a; }
-    .bulk-bar button.red { background: #e53935; }
-    .bulk-bar button.white { background: #fff; color: #333; }
-    .bulk-bar button.clear { background: #ff9800; }
-    .bulk-bar span { font-size: 13px; }
-
-    @media (max-width: 768px) {
-      .bulk-bar { padding: 8px; gap: 6px; }
-      .bulk-bar button { padding: 6px 8px; font-size: 11px; }
-    }
   </style>
 </head>
 <body>
@@ -96,21 +70,11 @@
     </table>
   </div>
 
-  <div class="bulk-bar" id="bulkBar">
-    <span id="bulkCount">Выбрано: 0</span>
-    <button class="green" onclick="applyBulk('green')">Зелёный</button>
-    <button class="red" onclick="applyBulk('red')">Красный</button>
-    <button class="white" onclick="applyBulk('white')">Белый</button>
-    <button class="clear" onclick="clearSelection()">Снять выделение</button>
-  </div>
-
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
     const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
     const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
     const HOURS_ALL = Array.from({ length: 17 }, (_, i) => i + 7);
-
-    let selectedCells = [];
 
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
@@ -235,11 +199,24 @@
         const end = totalHours <= 7 ? 15 : (totalHours <= 8 ? 16 : 17);
         for (let h = start; h < end; h++) hours.add(h);
       } else if (s.includes('2 смена')) {
-        const morningEnd = totalHours <= 7 ? 12 : 13;
-        for (let h = 8; h < morningEnd; h++) hours.add(h);
+        const morningEnd = totalHours <= 7 ? 12 : 12; // 8 часов = 8-12
+        const morningEnd9 = totalHours <= 8 ? 12 : 13;
+        for (let h = 8; h < morningEnd9; h++) hours.add(h);
         for (let h = 18; h < 22; h++) hours.add(h);
       }
       return hours;
+    }
+
+    // Определяем, какую дату показывать: если сейчас < 7 утра — вчера
+    function getDisplayDate() {
+      const now = new Date();
+      const hour = now.getHours();
+      if (hour < 7) {
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+        return yesterday;
+      }
+      return now;
     }
 
     async function loadData() {
@@ -255,10 +232,10 @@
         if (!resStats.ok) throw new Error(`HTTP ${resStats.status}`);
         const stats = await resStats.json();
 
-        const today = new Date();
-        const dateStr = today.toISOString().slice(0, 10);
-        const dayNum = today.getDate().toString();
-        const currentHour = today.getHours();
+        const displayDate = getDisplayDate();
+        const dateStr = displayDate.toISOString().slice(0, 10);
+        const dayNum = displayDate.getDate().toString();
+        const currentHour = new Date().getHours();
 
         const resHourly = await fetch(`${apiUrl}/api/hourly?date=${dateStr}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
@@ -284,19 +261,21 @@
         const leadsMap = {};
         leads.forEach(l => leadsMap[l.username] = l);
 
-        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus);
+        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus, displayDate);
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
       }
     }
 
-    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus) {
+    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus, displayDate) {
       const head = document.getElementById('journal-head');
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
 
-      const HOURS = HOURS_ALL.filter(h => h <= currentHour);
+      // Если показываем вчера — все часы 7-23. Если сегодня — до текущего.
+      const isYesterday = displayDate.toDateString() !== new Date().toDateString();
+      const HOURS = isYesterday ? HOURS_ALL : HOURS_ALL.filter(h => h <= currentHour);
 
       head.innerHTML = `
         <tr>
@@ -310,8 +289,6 @@
 
       body.innerHTML = '';
       foot.innerHTML = '';
-      selectedCells = [];
-      updateBulkBar();
 
       const hourTotals = {};
       HOURS.forEach(h => hourTotals[h] = 0);
@@ -361,39 +338,56 @@
           td.className = 'hour-cell';
 
           let isGreen = false;
-          let isRed = false;
 
           if (isFreeSchedule) {
-            // Белые/голубые — красный не ставим
-            if (count > 0) { td.textContent = count; isGreen = true; }
-            else if (saved && saved.status === 'green') isGreen = true;
+            if (count > 0) {
+              td.textContent = count;
+              isGreen = true;
+            } else if (saved && saved.status === 'green') {
+              isGreen = true;
+            } else if (saved && saved.status === 'red') {
+              td.classList.add('red');
+            }
           } else if (isDayOff) {
-            // Выходной — всегда ВЫХ (серый), красным не красим
-            if (count > 0) { td.textContent = count; isGreen = true; }
-            else if (saved && saved.status === 'green') isGreen = true;
-            else { td.textContent = 'ВЫХ'; td.classList.add('vyh'); }
+            if (count > 0) {
+              td.textContent = count;
+              isGreen = true;
+            } else if (saved && saved.status === 'green') {
+              isGreen = true;
+            } else if (saved && saved.status === 'red') {
+              td.classList.add('red');
+            } else {
+              td.textContent = 'ВЫХ';
+              td.classList.add('vyh');
+            }
           } else {
             const inShift = shiftHours.has(h);
             if (inShift) {
               if (count > 0) td.textContent = count;
               if (saved) {
                 if (saved.status === 'green') isGreen = true;
-                else if (saved.status === 'red') isRed = true;
-              } else if (h === currentHour) {
+                else if (saved.status === 'red') td.classList.add('red');
+              } else if (h === currentHour && !isYesterday) {
                 if (isOnline) isGreen = true;
-                else isRed = true;
+                else td.classList.add('red');
               } else if (count > 0) {
                 isGreen = true;
               }
             } else {
-              // вне смены — красный не ставим
-              if (count > 0) { td.textContent = count; isGreen = true; }
-              else if (saved && saved.status === 'green') isGreen = true;
+              if (count > 0) {
+                td.textContent = count;
+                isGreen = true;
+              } else if (saved) {
+                if (saved.status === 'green') isGreen = true;
+                else if (saved.status === 'red') td.classList.add('red');
+              }
             }
           }
 
-          if (isGreen) { td.classList.add('green'); hoursInShift++; }
-          else if (isRed) { td.classList.add('red'); }
+          if (isGreen) {
+            td.classList.add('green');
+            hoursInShift++;
+          }
 
           if (count > 0) {
             hourTotals[h] += count;
@@ -401,7 +395,7 @@
             totalLeadsAll += count;
           }
 
-          td.addEventListener('click', (e) => handleCellClick(e, username, h, td));
+          td.addEventListener('click', () => startEditCell(username, h, td, count, saved));
           tr.appendChild(td);
         });
 
@@ -438,118 +432,82 @@
       `;
     }
 
-    function handleCellClick(e, username, hour, td) {
-      if (e.shiftKey) {
-        if (selectedCells.length > 0) {
-          const allCells = [...document.querySelectorAll('#journal-body td.hour-cell')];
-          const last = selectedCells[selectedCells.length - 1];
-          const lastIdx = allCells.indexOf(last.td);
-          const curIdx = allCells.indexOf(td);
-          const min = Math.min(lastIdx, curIdx);
-          const max = Math.max(lastIdx, curIdx);
-          for (let i = min; i <= max; i++) {
-            const c = allCells[i];
-            if (!c.classList.contains('selected')) {
-              c.classList.add('selected');
-              selectedCells.push({ td: c, username: c.dataset.username, hour: c.dataset.hour });
-            }
-          }
-          updateBulkBar();
+    // ===== РЕДАКТИРОВАНИЕ ЯЧЕЙКИ (инлайн) =====
+    function startEditCell(username, hour, td, currentCount, savedStatus) {
+      if (td.classList.contains('editing')) return;
+
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+
+      const oldContent = td.textContent;
+      const oldClasses = td.className;
+
+      td.classList.add('editing');
+      td.textContent = '';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = currentCount > 0 ? currentCount : '';
+      input.style.width = '100%';
+      input.style.textAlign = 'center';
+      input.style.fontSize = '11px';
+      input.style.border = 'none';
+      input.style.background = 'transparent';
+
+      td.appendChild(input);
+      input.focus();
+      input.select();
+
+      const finish = async () => {
+        const val = input.value.trim();
+        td.classList.remove('editing');
+        td.textContent = oldContent;
+        td.className = oldClasses;
+
+        if (val === '') {
+          // очистить лиды
+          await fetch(`${apiUrl}/api/set_lead`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, count: 0 })
+          });
+          loadData();
           return;
         }
-      }
 
-      if (td.classList.contains('selected')) {
-        td.classList.remove('selected');
-        selectedCells = selectedCells.filter(x => x.td !== td);
-      } else {
-        td.classList.add('selected');
-        selectedCells.push({ td, username, hour });
-      }
-      updateBulkBar();
-    }
+        if (val === 'green' || val === 'red' || val === 'white') {
+          await fetch(`${apiUrl}/api/set_hourly_status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, status: val, manual: 1 })
+          });
+          loadData();
+          return;
+        }
 
-    function updateBulkBar() {
-      const bar = document.getElementById('bulkBar');
-      const countEl = document.getElementById('bulkCount');
-      countEl.textContent = `Выбрано: ${selectedCells.length}`;
-      if (selectedCells.length > 0) bar.classList.add('visible');
-      else bar.classList.remove('visible');
-    }
+        const num = parseFloat(val);
+        if (!isNaN(num)) {
+          await fetch(`${apiUrl}/api/set_lead`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, count: num })
+          });
+          loadData();
+        }
+      };
 
-    function clearSelection() {
-      selectedCells.forEach(x => x.td.classList.remove('selected'));
-      selectedCells = [];
-      updateBulkBar();
-    }
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish();
+        } else if (e.key === 'Escape') {
+          td.classList.remove('editing');
+          td.textContent = oldContent;
+          td.className = oldClasses;
+        }
+      });
 
-    async function applyBulk(status) {
-      const apiUrl = apiInput.value.trim();
-      if (!apiUrl) return alert('Сначала укажи URL API');
-      if (selectedCells.length === 0) return;
-
-      const today = new Date();
-      const dateStr = today.toISOString().slice(0, 10);
-
-      for (const cell of selectedCells) {
-        cell.td.classList.remove('green', 'red', 'vyh');
-        if (status === 'green') cell.td.classList.add('green');
-        else if (status === 'red') cell.td.classList.add('red');
-        else if (status === 'white') cell.td.textContent = '';
-
-        await fetch(`${apiUrl}/api/set_hourly_status`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: cell.username,
-            date: dateStr,
-            hour: cell.hour,
-            status: status,
-            manual: 1
-          })
-        });
-      }
-
-      clearSelection();
-      loadData();
-    }
-
-    async function editCell(username, hour, td, currentCount, savedStatus) {
-      const apiUrl = apiInput.value.trim();
-      if (!apiUrl) return alert('Сначала укажи URL API');
-
-      const choice = prompt(
-        `Оператор: ${username}\nЧас: ${hour}\n\nВведи количество лидов (число) или цвет:\n  green — в смене\n  red — не в смене\n  white — убрать цвет\n\nТекущее: ${currentCount || 0}`,
-        currentCount || ''
-      );
-
-      if (choice === null) return;
-
-      const today = new Date();
-      const dateStr = today.toISOString().slice(0, 10);
-
-      if (choice === 'green' || choice === 'red' || choice === 'white') {
-        td.classList.remove('green', 'red', 'vyh');
-        if (choice === 'green') td.classList.add('green');
-        else if (choice === 'red') td.classList.add('red');
-        else if (choice === 'white') td.textContent = '';
-        await fetch(`${apiUrl}/api/set_hourly_status`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, date: dateStr, hour, status: choice, manual: 1 })
-        });
-      } else {
-        const num = parseFloat(choice) || 0;
-        td.textContent = num > 0 ? num : '';
-        await fetch(`${apiUrl}/api/set_lead`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, date: dateStr, hour, count: num })
-        });
-        if (num > 0) td.classList.add('green');
-      }
-
-      loadData();
+      input.addEventListener('blur', finish);
     }
 
     document.getElementById('downloadPng').addEventListener('click', async () => {
@@ -562,7 +520,7 @@
     });
 
     document.getElementById('refresh').addEventListener('click', loadData);
-    setInterval(loadData, 5 * 60 * 1000);
+    setInterval(loadData, 60 * 1000);
   </script>
 </body>
 </html>
