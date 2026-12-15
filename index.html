@@ -27,8 +27,9 @@
     td.eff-good { background: #2e7d32; color: #fff; font-weight: bold; }
     td.eff-mid { background: #fbc02d; }
     td.eff-bad { background: #c62828; color: #fff; font-weight: bold; }
-    .hour-cell { width: 32px; font-size: 11px; cursor: pointer; }
+    .hour-cell { width: 32px; font-size: 11px; cursor: pointer; user-select: none; }
     .hour-cell:hover { outline: 2px solid #007bff; }
+    .hour-cell.selected { outline: 3px solid #ff9800; outline-offset: -2px; }
 
     .op-orange { background: #ffb74d; }
     .op-green { background: #8bc34a; }
@@ -36,6 +37,32 @@
     .op-gray { background: #b0bec5; }
     .op-white { background: #ffffff; }
     .op-blue { background: #4fc3f7; }
+
+    .bulk-bar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: #333;
+      color: #fff;
+      padding: 10px;
+      display: none;
+      gap: 10px;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      z-index: 1000;
+    }
+    .bulk-bar.visible { display: flex; }
+    .bulk-bar button { background: #555; }
+    .bulk-bar button.green { background: #8bc34a; }
+    .bulk-bar button.red { background: #e53935; }
+    .bulk-bar button.white { background: #fff; color: #333; }
+    .bulk-bar button.clear { background: #ff9800; }
+    .bulk-bar span { font-size: 13px; }
+
+    @media (max-width: 768px) {
+      .bulk-bar { padding: 8px; gap: 6px; }
+      .bulk-bar button { padding: 6px 8px; font-size: 11px; }
+    }
   </style>
 </head>
 <body>
@@ -69,11 +96,21 @@
     </table>
   </div>
 
+  <div class="bulk-bar" id="bulkBar">
+    <span id="bulkCount">Выбрано: 0</span>
+    <button class="green" onclick="applyBulk('green')">Зелёный</button>
+    <button class="red" onclick="applyBulk('red')">Красный</button>
+    <button class="white" onclick="applyBulk('white')">Белый</button>
+    <button class="clear" onclick="clearSelection()">Снять выделение</button>
+  </div>
+
   <script>
     const API_STORAGE_KEY = 'valor_api_url';
     const SCHEDULE_CURRENT_KEY = 'valor_schedule_current';
     const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
     const HOURS_ALL = Array.from({ length: 17 }, (_, i) => i + 7);
+
+    let selectedCells = []; // {username, hour, td}
 
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
@@ -273,6 +310,8 @@
 
       body.innerHTML = '';
       foot.innerHTML = '';
+      selectedCells = [];
+      updateBulkBar();
 
       const hourTotals = {};
       HOURS.forEach(h => hourTotals[h] = 0);
@@ -322,56 +361,39 @@
           td.className = 'hour-cell';
 
           let isGreen = false;
+          let isRed = false;
 
           if (isFreeSchedule) {
-            if (count > 0) {
-              td.textContent = count;
-              isGreen = true;
-            } else if (saved && saved.status === 'green') {
-              isGreen = true;
-            } else if (saved && saved.status === 'red') {
-              td.classList.add('red');
-            }
+            if (count > 0) { td.textContent = count; isGreen = true; }
+            else if (saved && saved.status === 'green') isGreen = true;
+            else if (saved && saved.status === 'red') isRed = true;
           } else if (isDayOff) {
-            if (count > 0) {
-              td.textContent = count;
-              isGreen = true;
-            } else if (saved && saved.status === 'green') {
-              isGreen = true;
-            } else if (saved && saved.status === 'red') {
-              td.classList.add('red');
-            } else {
-              td.textContent = 'ВЫХ';
-              td.classList.add('vyh');
-            }
+            if (count > 0) { td.textContent = count; isGreen = true; }
+            else if (saved && saved.status === 'green') isGreen = true;
+            else if (saved && saved.status === 'red') isRed = true;
+            else { td.textContent = 'ВЫХ'; td.classList.add('vyh'); }
           } else {
             const inShift = shiftHours.has(h);
             if (inShift) {
               if (count > 0) td.textContent = count;
               if (saved) {
                 if (saved.status === 'green') isGreen = true;
-                else if (saved.status === 'red') td.classList.add('red');
+                else if (saved.status === 'red') isRed = true;
               } else if (h === currentHour) {
                 if (isOnline) isGreen = true;
-                else td.classList.add('red');
+                else isRed = true;
               } else if (count > 0) {
                 isGreen = true;
               }
             } else {
-              if (count > 0) {
-                td.textContent = count;
-                isGreen = true;
-              } else if (saved) {
-                if (saved.status === 'green') isGreen = true;
-                else if (saved.status === 'red') td.classList.add('red');
-              }
+              if (count > 0) { td.textContent = count; isGreen = true; }
+              else if (saved && saved.status === 'green') isGreen = true;
+              else if (saved && saved.status === 'red') isRed = true;
             }
           }
 
-          if (isGreen) {
-            td.classList.add('green');
-            hoursInShift++;
-          }
+          if (isGreen) { td.classList.add('green'); hoursInShift++; }
+          else if (isRed) { td.classList.add('red'); }
 
           if (count > 0) {
             hourTotals[h] += count;
@@ -379,7 +401,7 @@
             totalLeadsAll += count;
           }
 
-          td.addEventListener('click', () => editCell(username, h, td, count, saved));
+          td.addEventListener('click', (e) => handleCellClick(e, username, h, td));
           tr.appendChild(td);
         });
 
@@ -414,6 +436,108 @@
           <td></td>
         </tr>
       `;
+    }
+
+    // ===== ВЫДЕЛЕНИЕ ЯЧЕЕК =====
+    function handleCellClick(e, username, hour, td) {
+      if (e.shiftKey) {
+        // Диапазон: от последнего выбранного до текущего
+        if (selectedCells.length > 0) {
+          const last = selectedCells[selectedCells.length - 1];
+          const lastHour = last.hour;
+          const lastUser = last.username;
+          const users = [...document.querySelectorAll('#journal-body tr')].map(tr => tr.querySelector('td.name').textContent);
+          const startUserIdx = users.indexOf(lastUser);
+          const endUserIdx = users.indexOf(username);
+          const minUser = Math.min(startUserIdx, endUserIdx);
+          const maxUser = Math.max(startUserIdx, endUserIdx);
+          const minHour = Math.min(lastHour, hour);
+          const maxHour = Math.max(lastHour, hour);
+          for (let u = minUser; u <= maxUser; u++) {
+            const user = users[u];
+            const tr = document.querySelectorAll('#journal-body tr')[u];
+            const cells = tr.querySelectorAll('td.hour-cell');
+            cells.forEach((cell, idx) => {
+              const cellHour = HOURS_ALL[idx + 0]; // индекс с 0 = 7
+              // Найдём по data-hour
+              // Проще: перебираем все td, у которых есть data-hour
+            });
+          }
+        }
+        // Упрощённо: выделяем диапазон по DOM
+        const allCells = [...document.querySelectorAll('#journal-body td.hour-cell')];
+        const last = selectedCells[selectedCells.length - 1];
+        if (last) {
+          const lastIdx = allCells.indexOf(last.td);
+          const curIdx = allCells.indexOf(td);
+          const min = Math.min(lastIdx, curIdx);
+          const max = Math.max(lastIdx, curIdx);
+          for (let i = min; i <= max; i++) {
+            const c = allCells[i];
+            if (!c.classList.contains('selected')) {
+              c.classList.add('selected');
+              selectedCells.push({ td: c, username: c.dataset.username, hour: c.dataset.hour });
+            }
+          }
+          updateBulkBar();
+          return;
+        }
+      }
+
+      // Обычный клик — toggle
+      if (td.classList.contains('selected')) {
+        td.classList.remove('selected');
+        selectedCells = selectedCells.filter(x => x.td !== td);
+      } else {
+        td.classList.add('selected');
+        selectedCells.push({ td, username, hour });
+      }
+      updateBulkBar();
+    }
+
+    function updateBulkBar() {
+      const bar = document.getElementById('bulkBar');
+      const countEl = document.getElementById('bulkCount');
+      countEl.textContent = `Выбрано: ${selectedCells.length}`;
+      if (selectedCells.length > 0) bar.classList.add('visible');
+      else bar.classList.remove('visible');
+    }
+
+    function clearSelection() {
+      selectedCells.forEach(x => x.td.classList.remove('selected'));
+      selectedCells = [];
+      updateBulkBar();
+    }
+
+    async function applyBulk(status) {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      if (selectedCells.length === 0) return;
+
+      const today = new Date();
+      const dateStr = today.toISOString().slice(0, 10);
+
+      for (const cell of selectedCells) {
+        cell.td.classList.remove('green', 'red');
+        if (status === 'green') cell.td.classList.add('green');
+        else if (status === 'red') cell.td.classList.add('red');
+        // white — просто убираем цвет
+
+        await fetch(`${apiUrl}/api/set_hourly_status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: cell.username,
+            date: dateStr,
+            hour: cell.hour,
+            status: status,
+            manual: 1
+          })
+        });
+      }
+
+      clearSelection();
+      loadData();
     }
 
     async function editCell(username, hour, td, currentCount, savedStatus) {
