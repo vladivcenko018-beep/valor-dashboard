@@ -364,13 +364,13 @@
           let isRed = false;
 
           if (isFreeSchedule) {
+            // Белые/голубые — красный не ставим
             if (count > 0) { td.textContent = count; isGreen = true; }
             else if (saved && saved.status === 'green') isGreen = true;
-            else if (saved && saved.status === 'red') isRed = true;
           } else if (isDayOff) {
+            // Выходной — всегда ВЫХ (серый), красным не красим
             if (count > 0) { td.textContent = count; isGreen = true; }
             else if (saved && saved.status === 'green') isGreen = true;
-            else if (saved && saved.status === 'red') isRed = true;
             else { td.textContent = 'ВЫХ'; td.classList.add('vyh'); }
           } else {
             const inShift = shiftHours.has(h);
@@ -386,7 +386,7 @@
                 isGreen = true;
               }
             } else {
-              // вне смены — красный НЕ ставим, только зелёный (если был в сети) или лиды
+              // вне смены — красный не ставим
               if (count > 0) { td.textContent = count; isGreen = true; }
               else if (saved && saved.status === 'green') isGreen = true;
             }
@@ -492,9 +492,10 @@
       const dateStr = today.toISOString().slice(0, 10);
 
       for (const cell of selectedCells) {
-        cell.td.classList.remove('green', 'red');
+        cell.td.classList.remove('green', 'red', 'vyh');
         if (status === 'green') cell.td.classList.add('green');
         else if (status === 'red') cell.td.classList.add('red');
+        else if (status === 'white') cell.td.textContent = '';
 
         await fetch(`${apiUrl}/api/set_hourly_status`, {
           method: 'POST',
@@ -528,9 +529,10 @@
       const dateStr = today.toISOString().slice(0, 10);
 
       if (choice === 'green' || choice === 'red' || choice === 'white') {
-        td.classList.remove('green', 'red');
+        td.classList.remove('green', 'red', 'vyh');
         if (choice === 'green') td.classList.add('green');
         else if (choice === 'red') td.classList.add('red');
+        else if (choice === 'white') td.textContent = '';
         await fetch(`${apiUrl}/api/set_hourly_status`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
