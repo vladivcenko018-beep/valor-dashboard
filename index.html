@@ -199,15 +199,13 @@
         const end = totalHours <= 7 ? 15 : (totalHours <= 8 ? 16 : 17);
         for (let h = start; h < end; h++) hours.add(h);
       } else if (s.includes('2 смена')) {
-        const morningEnd = totalHours <= 7 ? 12 : 12; // 8 часов = 8-12
-        const morningEnd9 = totalHours <= 8 ? 12 : 13;
-        for (let h = 8; h < morningEnd9; h++) hours.add(h);
+        const morningEnd = totalHours <= 7 ? 12 : (totalHours <= 8 ? 12 : 13);
+        for (let h = 8; h < morningEnd; h++) hours.add(h);
         for (let h = 18; h < 22; h++) hours.add(h);
       }
       return hours;
     }
 
-    // Определяем, какую дату показывать: если сейчас < 7 утра — вчера
     function getDisplayDate() {
       const now = new Date();
       const hour = now.getHours();
@@ -273,7 +271,6 @@
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
 
-      // Если показываем вчера — все часы 7-23. Если сегодня — до текущего.
       const isYesterday = displayDate.toDateString() !== new Date().toDateString();
       const HOURS = isYesterday ? HOURS_ALL : HOURS_ALL.filter(h => h <= currentHour);
 
@@ -345,8 +342,6 @@
               isGreen = true;
             } else if (saved && saved.status === 'green') {
               isGreen = true;
-            } else if (saved && saved.status === 'red') {
-              td.classList.add('red');
             }
           } else if (isDayOff) {
             if (count > 0) {
@@ -354,8 +349,6 @@
               isGreen = true;
             } else if (saved && saved.status === 'green') {
               isGreen = true;
-            } else if (saved && saved.status === 'red') {
-              td.classList.add('red');
             } else {
               td.textContent = 'ВЫХ';
               td.classList.add('vyh');
@@ -410,12 +403,17 @@
         tr.appendChild(hoursTd);
         totalHoursAll += hoursInShift;
 
-        const eff = hoursInShift > 0 ? (rowTotal / hoursInShift) : 0;
         const effTd = document.createElement('td');
-        effTd.textContent = eff.toFixed(2);
-        if (eff >= 1.2) effTd.className = 'eff-good';
-        else if (eff >= 0.7) effTd.className = 'eff-mid';
-        else effTd.className = 'eff-bad';
+        if (hoursInShift === 0) {
+          effTd.className = 'total';
+          effTd.textContent = '-';
+        } else {
+          const eff = rowTotal / hoursInShift;
+          effTd.textContent = eff.toFixed(2);
+          if (eff >= 1.2) effTd.className = 'eff-good';
+          else if (eff >= 0.7) effTd.className = 'eff-mid';
+          else effTd.className = 'eff-bad';
+        }
         tr.appendChild(effTd);
 
         body.appendChild(tr);
@@ -432,7 +430,6 @@
       `;
     }
 
-    // ===== РЕДАКТИРОВАНИЕ ЯЧЕЙКИ (инлайн) =====
     function startEditCell(username, hour, td, currentCount, savedStatus) {
       if (td.classList.contains('editing')) return;
 
@@ -465,7 +462,6 @@
         td.className = oldClasses;
 
         if (val === '') {
-          // очистить лиды
           await fetch(`${apiUrl}/api/set_lead`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
