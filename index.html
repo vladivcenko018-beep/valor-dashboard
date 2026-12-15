@@ -110,7 +110,7 @@
     const SCHEDULE_NEXT_KEY = 'valor_schedule_next';
     const HOURS_ALL = Array.from({ length: 17 }, (_, i) => i + 7);
 
-    let selectedCells = []; // {username, hour, td}
+    let selectedCells = [];
 
     const apiInput = document.getElementById('apiUrl');
     const savedUrl = localStorage.getItem(API_STORAGE_KEY);
@@ -386,9 +386,9 @@
                 isGreen = true;
               }
             } else {
+              // вне смены — красный НЕ ставим, только зелёный (если был в сети) или лиды
               if (count > 0) { td.textContent = count; isGreen = true; }
               else if (saved && saved.status === 'green') isGreen = true;
-              else if (saved && saved.status === 'red') isRed = true;
             }
           }
 
@@ -438,36 +438,11 @@
       `;
     }
 
-    // ===== ВЫДЕЛЕНИЕ ЯЧЕЕК =====
     function handleCellClick(e, username, hour, td) {
       if (e.shiftKey) {
-        // Диапазон: от последнего выбранного до текущего
         if (selectedCells.length > 0) {
+          const allCells = [...document.querySelectorAll('#journal-body td.hour-cell')];
           const last = selectedCells[selectedCells.length - 1];
-          const lastHour = last.hour;
-          const lastUser = last.username;
-          const users = [...document.querySelectorAll('#journal-body tr')].map(tr => tr.querySelector('td.name').textContent);
-          const startUserIdx = users.indexOf(lastUser);
-          const endUserIdx = users.indexOf(username);
-          const minUser = Math.min(startUserIdx, endUserIdx);
-          const maxUser = Math.max(startUserIdx, endUserIdx);
-          const minHour = Math.min(lastHour, hour);
-          const maxHour = Math.max(lastHour, hour);
-          for (let u = minUser; u <= maxUser; u++) {
-            const user = users[u];
-            const tr = document.querySelectorAll('#journal-body tr')[u];
-            const cells = tr.querySelectorAll('td.hour-cell');
-            cells.forEach((cell, idx) => {
-              const cellHour = HOURS_ALL[idx + 0]; // индекс с 0 = 7
-              // Найдём по data-hour
-              // Проще: перебираем все td, у которых есть data-hour
-            });
-          }
-        }
-        // Упрощённо: выделяем диапазон по DOM
-        const allCells = [...document.querySelectorAll('#journal-body td.hour-cell')];
-        const last = selectedCells[selectedCells.length - 1];
-        if (last) {
           const lastIdx = allCells.indexOf(last.td);
           const curIdx = allCells.indexOf(td);
           const min = Math.min(lastIdx, curIdx);
@@ -484,7 +459,6 @@
         }
       }
 
-      // Обычный клик — toggle
       if (td.classList.contains('selected')) {
         td.classList.remove('selected');
         selectedCells = selectedCells.filter(x => x.td !== td);
@@ -521,7 +495,6 @@
         cell.td.classList.remove('green', 'red');
         if (status === 'green') cell.td.classList.add('green');
         else if (status === 'red') cell.td.classList.add('red');
-        // white — просто убираем цвет
 
         await fetch(`${apiUrl}/api/set_hourly_status`, {
           method: 'POST',
