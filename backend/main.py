@@ -185,8 +185,11 @@ def get_stats():
 async def save_snapshot(request: Request):
     data = await request.json()
     leads = data.get('leads', [])
+    date = data.get('date')
+    hour = data.get('hour')
     now = datetime.now()
-    date, hour = work_date_and_hour(now)
+    if not date or hour is None:
+        date, hour = work_date_and_hour(now)
     now_iso = now.isoformat()
     
     conn = sqlite3.connect('valor.db')
