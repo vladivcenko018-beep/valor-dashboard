@@ -41,7 +41,7 @@ def init_db():
         date TEXT,
         hour INTEGER,
         count INTEGER,
-        event_id TEXT UNIQUE,
+        event_id TEXT,
         UNIQUE(username, date, hour)
     )''')
     try:
@@ -90,7 +90,6 @@ def init_db():
 init_db()
 
 def work_date_and_hour(now=None):
-    """Рабочий день 07:00 -> 01:00. 00:00-00:59 относим к прошлому дню, час=23."""
     if now is None:
         now = datetime.now()
     h = now.hour
@@ -180,7 +179,6 @@ def get_stats():
 
 @app.post("/api/snapshot")
 async def save_snapshot(request: Request):
-    """Сохраняет текущие leads как снимок для текущего часа."""
     data = await request.json()
     leads = data.get('leads', [])
     now = datetime.now()
@@ -207,7 +205,6 @@ async def save_snapshot(request: Request):
 
 @app.get("/api/snapshot")
 def get_snapshot(date: str = None):
-    """Возвращает последний снимок за дату (или за сегодня)."""
     if not date:
         date, _ = work_date_and_hour()
     conn = sqlite3.connect('valor.db')
@@ -229,7 +226,6 @@ def get_snapshot(date: str = None):
 
 @app.get("/api/snapshots")
 def get_snapshots(date: str = None):
-    """Все снимки за дату."""
     if not date:
         date, _ = work_date_and_hour()
     conn = sqlite3.connect('valor.db')
@@ -275,6 +271,37 @@ async def add_hourly(request: Request):
     conn.commit()
     conn.close()
     return {"status": "ok"}
+
+@app.post("/api/add_hourly_batch")
+async def add_hourly_batch(request: Request):
+    data = await request.json()
+    items = data.get('items', [])
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    added = 0
+    dup = 0
+    for item in items:
+        username = item.get('username')
+        date = item.get('date')
+        hour = item.get('hour')
+        count = item.get('count', 0)
+        event_id = item.get('event_id')
+        if not username or not date or hour is None:
+            continue
+        if event_id:
+            c.execute('SELECT id FROM hourly_leads WHERE event_id = ?', (event_id,))
+            if c.fetchone():
+                dup += 1
+                continue
+        c.execute('''INSERT INTO hourly_leads (username, date, hour, count, event_id)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON CONFLICT(username, date, hour) DO UPDATE SET
+                     count = count + excluded.count''',
+                  (username, date, hour, count, event_id))
+        added += 1
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "added": added, "duplicates": dup}
 
 @app.get("/api/hourly")
 def get_hourly(date: str = None):
@@ -325,6 +352,37 @@ async def set_hourly_status(request: Request):
     conn.commit()
     conn.close()
     return {"status": "ok"}
+
+@app.post("/api/set_hourly_status_batch")
+async def set_hourly_status_batch(request: Request):
+    data = await request.json()
+    items = data.get('items', [])
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    added = 0
+    for item in items:
+        username = item.get('username')
+        date = item.get('date')
+        hour = item.get('hour')
+        status = item.get('status')
+        manual = item.get('manual', 0)
+        if not username or not date or hour is None or not status:
+            continue
+        c.execute('SELECT status, manual FROM hourly_status WHERE username=? AND date=? AND hour=?',
+                  (username, date, hour))
+        row = c.fetchone()
+        if row and row[0] == 'green' and row[1] == 0 and status != 'green':
+            continue
+        c.execute('''INSERT INTO hourly_status (username, date, hour, status, manual)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON CONFLICT(username, date, hour) DO UPDATE SET
+                     status=excluded.status,
+                     manual=excluded.manual''',
+                  (username, date, hour, status, manual))
+        added += 1
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "added": added}
 
 @app.get("/api/hourly_status")
 def get_hourly_status(date: str = None):
