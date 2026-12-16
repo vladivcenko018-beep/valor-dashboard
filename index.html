@@ -241,22 +241,27 @@
     }
 
     function workDateAndHour() {
-    const now = new Date();
-    const h = now.getHours();
-    if (h === 0) {
+      const now = new Date();
+      const h = now.getHours();
+      if (h === 0) {
         const d = new Date(now);
         d.setDate(d.getDate() - 1);
-        return { date: formatLocalDate(d), hour: 23 };
+        return { date: formatLocalDate(d), hour: 23, dayNum: d.getDate().toString(), isYesterday: false };
+      }
+      if (h < 7) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 1);
+        return { date: formatLocalDate(d), hour: h, dayNum: d.getDate().toString(), isYesterday: true };
+      }
+      return { date: formatLocalDate(now), hour: h, dayNum: now.getDate().toString(), isYesterday: false };
     }
-    return { date: formatLocalDate(now), hour: h };
-}
 
-function formatLocalDate(d) {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-}
+    function formatLocalDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
 
     async function loadData() {
       const apiUrl = apiInput.value.trim();
