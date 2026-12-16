@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 import sqlite3
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 app = FastAPI()
 
@@ -31,7 +31,6 @@ def init_db():
         cancel_vh INTEGER DEFAULT 0,
         last_update TEXT
     )''')
-    # миграция: если cancel_vh ещё нет
     try:
         c.execute('ALTER TABLE leads ADD COLUMN cancel_vh INTEGER DEFAULT 0')
     except Exception:
@@ -42,8 +41,13 @@ def init_db():
         date TEXT,
         hour INTEGER,
         count INTEGER,
+        event_id TEXT UNIQUE,
         UNIQUE(username, date, hour)
     )''')
+    try:
+        c.execute('ALTER TABLE hourly_leads ADD COLUMN event_id TEXT')
+    except Exception:
+        pass
     c.execute('''CREATE TABLE IF NOT EXISTS hourly_status (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT,
@@ -52,6 +56,17 @@ def init_db():
         status TEXT,
         manual INTEGER DEFAULT 0,
         UNIQUE(username, date, hour)
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT,
+        hour INTEGER,
+        username TEXT,
+        approved INTEGER,
+        cancel_vh INTEGER,
+        effective INTEGER,
+        created_at TEXT,
+        UNIQUE(date, hour, username)
     )''')
     c.execute('''CREATE TABLE IF NOT EXISTS schedule (
         id INTEGER PRIMARY KEY,
@@ -64,14 +79,50 @@ def init_db():
         statuses_count INTEGER,
         leads_count INTEGER
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS errors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT,
+        message TEXT
+    )''')
     conn.commit()
     conn.close()
 
 init_db()
 
+def work_date_and_hour(now=None):
+    """Рабочий день 07:00 -> 01:00. 00:00-00:59 относим к прошлому дню, час=23."""
+    if now is None:
+        now = datetime.now()
+    h = now.hour
+    if h == 0:
+        d = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+        return d, 23
+    return now.strftime("%Y-%m-%d"), h
+
 @app.get("/")
 def root():
     return {"status": "Server is running"}
+
+@app.post("/api/log_error")
+async def log_error(request: Request):
+    data = await request.json()
+    msg = data.get('message', '')
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('INSERT INTO errors (timestamp, message) VALUES (?, ?)',
+              (datetime.now().isoformat(), msg))
+    conn.commit()
+    conn.close()
+    return {"status": "ok"}
+
+@app.get("/api/errors")
+def get_errors(limit: int = 50):
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT timestamp, message FROM errors ORDER BY id DESC LIMIT ?', (limit,))
+    rows = c.fetchall()
+    conn.close()
+    return {"errors": [{'timestamp': r[0], 'message': r[1]} for r in rows]}
 
 @app.post("/api/sync")
 async def sync(request: Request):
@@ -120,12 +171,80 @@ def get_stats():
     c.execute('SELECT username, is_online, shift_time FROM statuses')
     statuses = [{'name': r[0], 'isOnline': bool(r[1]), 'shiftTime': r[2]} for r in c.fetchall()]
     
-    c.execute('SELECT username, approved, total, approved_pct, approved_sum, cancel_vh FROM leads')
+    c.execute('SELECT username, approved, total, approved_pct, approved_sum, cancel_vh, last_update FROM leads')
     leads = [{'username': r[0], 'approved': r[1], 'total': r[2], 'approved_pct': r[3],
-              'approved_sum': r[4], 'cancel_vh': r[5]} for r in c.fetchall()]
+              'approved_sum': r[4], 'cancel_vh': r[5], 'last_update': r[6]} for r in c.fetchall()]
     
     conn.close()
     return {"statuses": statuses, "leads": leads}
+
+@app.post("/api/snapshot")
+async def save_snapshot(request: Request):
+    """Сохраняет текущие leads как снимок для текущего часа."""
+    data = await request.json()
+    leads = data.get('leads', [])
+    now = datetime.now()
+    date, hour = work_date_and_hour(now)
+    now_iso = now.isoformat()
+    
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    
+    for l in leads:
+        effective = (l.get('approved', 0) or 0) + (l.get('cancel_vh', 0) or 0)
+        c.execute('''INSERT INTO snapshots (date, hour, username, approved, cancel_vh, effective, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(date, hour, username) DO UPDATE SET
+                     approved=excluded.approved,
+                     cancel_vh=excluded.cancel_vh,
+                     effective=excluded.effective,
+                     created_at=excluded.created_at''',
+                  (date, hour, l['username'], l.get('approved', 0), l.get('cancel_vh', 0), effective, now_iso))
+    
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "date": date, "hour": hour, "count": len(leads)}
+
+@app.get("/api/snapshot")
+def get_snapshot(date: str = None):
+    """Возвращает последний снимок за дату (или за сегодня)."""
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT hour, username, approved, cancel_vh, effective, created_at FROM snapshots WHERE date = ? ORDER BY hour DESC, id DESC', (date,))
+    rows = c.fetchall()
+    conn.close()
+    
+    if not rows:
+        return {"date": date, "hour": None, "data": {}, "created_at": None}
+    
+    last_hour = rows[0][0]
+    created_at = rows[0][5]
+    data = {}
+    for r in rows:
+        if r[0] == last_hour:
+            data[r[1]] = {'approved': r[2], 'cancel_vh': r[3], 'effective': r[4]}
+    return {"date": date, "hour": last_hour, "data": data, "created_at": created_at}
+
+@app.get("/api/snapshots")
+def get_snapshots(date: str = None):
+    """Все снимки за дату."""
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT hour, username, approved, cancel_vh, effective, created_at FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
+    rows = c.fetchall()
+    conn.close()
+    
+    result = []
+    for r in rows:
+        result.append({
+            'hour': r[0], 'username': r[1], 'approved': r[2],
+            'cancel_vh': r[3], 'effective': r[4], 'created_at': r[5]
+        })
+    return {"date": date, "snapshots": result}
 
 @app.post("/api/add_hourly")
 async def add_hourly(request: Request):
@@ -134,17 +253,25 @@ async def add_hourly(request: Request):
     date = data.get('date')
     hour = data.get('hour')
     count = data.get('count', 0)
+    event_id = data.get('event_id')
     
     if not username or not date or hour is None:
         return {"status": "error", "message": "missing fields"}
     
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
-    c.execute('''INSERT INTO hourly_leads (username, date, hour, count)
-                 VALUES (?, ?, ?, ?)
+    
+    if event_id:
+        c.execute('SELECT id FROM hourly_leads WHERE event_id = ?', (event_id,))
+        if c.fetchone():
+            conn.close()
+            return {"status": "duplicate", "event_id": event_id}
+    
+    c.execute('''INSERT INTO hourly_leads (username, date, hour, count, event_id)
+                 VALUES (?, ?, ?, ?, ?)
                  ON CONFLICT(username, date, hour) DO UPDATE SET
                  count = count + excluded.count''',
-              (username, date, hour, count))
+              (username, date, hour, count, event_id))
     conn.commit()
     conn.close()
     return {"status": "ok"}
@@ -152,7 +279,7 @@ async def add_hourly(request: Request):
 @app.get("/api/hourly")
 def get_hourly(date: str = None):
     if not date:
-        date = datetime.now().strftime("%Y-%m-%d")
+        date, _ = work_date_and_hour()
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
     c.execute('SELECT username, hour, count FROM hourly_leads WHERE date = ?', (date,))
@@ -202,7 +329,7 @@ async def set_hourly_status(request: Request):
 @app.get("/api/hourly_status")
 def get_hourly_status(date: str = None):
     if not date:
-        date = datetime.now().strftime("%Y-%m-%d")
+        date, _ = work_date_and_hour()
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
     c.execute('SELECT username, hour, status, manual FROM hourly_status WHERE date = ?', (date,))
@@ -237,6 +364,30 @@ async def set_lead(request: Request):
     conn.commit()
     conn.close()
     return {"status": "ok"}
+
+@app.get("/api/logs")
+def get_logs(limit: int = 20):
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT timestamp, statuses_count, leads_count FROM sync_log ORDER BY id DESC LIMIT ?', (limit,))
+    rows = c.fetchall()
+    conn.close()
+    return {"logs": [{'timestamp': r[0], 'statuses_count': r[1], 'leads_count': r[2]} for r in rows]}
+
+@app.get("/api/export_csv")
+def export_csv(date: str = None):
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT username, hour, count FROM hourly_leads WHERE date = ?', (date,))
+    rows = c.fetchall()
+    conn.close()
+    
+    lines = ["username,hour,count"]
+    for r in rows:
+        lines.append(f"{r[0]},{r[1]},{r[2]}")
+    return {"date": date, "csv": "\n".join(lines)}
 
 @app.post("/api/schedule")
 async def save_schedule(request: Request):
