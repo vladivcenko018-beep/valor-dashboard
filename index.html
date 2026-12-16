@@ -59,6 +59,7 @@
     <button id="refresh">Обновить данные</button>
     <button id="downloadPng">📷 Скачать картинку</button>
     <button id="downloadCsv">📄 Скачать CSV</button>
+    <button id="downloadYesterday">📷 Скачать картинку за вчера</button>
     <span id="status">Загрузка...</span>
   </div>
 
@@ -243,15 +244,8 @@
     function workDateAndHour() {
       const now = new Date();
       const h = now.getHours();
-      if (h === 0) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - 1);
-        return { date: formatLocalDate(d), hour: 23, dayNum: d.getDate().toString(), isYesterday: false };
-      }
       if (h < 7) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - 1);
-        return { date: formatLocalDate(d), hour: h, dayNum: d.getDate().toString(), isYesterday: true };
+        return { date: formatLocalDate(now), hour: 7, dayNum: now.getDate().toString(), isYesterday: false };
       }
       return { date: formatLocalDate(now), hour: h, dayNum: now.getDate().toString(), isYesterday: false };
     }
@@ -261,6 +255,12 @@
       const m = String(d.getMonth() + 1).padStart(2, '0');
       const day = String(d.getDate()).padStart(2, '0');
       return `${y}-${m}-${day}`;
+    }
+
+    function getYesterdayDate() {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return formatLocalDate(d);
     }
 
     async function loadData() {
@@ -278,7 +278,6 @@
 
         const wd = workDateAndHour();
         const currentHour = wd.hour;
-        const isYesterday = wd.isYesterday;
 
         const resHourly = await fetch(`${apiUrl}/api/hourly?date=${wd.date}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
@@ -307,7 +306,7 @@
         const leadsMap = {};
         leads.forEach(l => leadsMap[l.username] = l);
 
-        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, wd.dayNum, currentHour, hourly, hourlyStatus, isYesterday);
+        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, wd.dayNum, currentHour, hourly, hourlyStatus, false);
 
         const snapInfo = document.getElementById('snapshot-info');
         if (snapData.hour !== null && snapData.hour !== undefined) {
@@ -318,8 +317,94 @@
         }
 
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
+
+        // Автосохранение скриншота за вчера
+        await autoSaveYesterdayScreenshot(apiUrl);
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
+      }
+    }
+
+    async function autoSaveYesterdayScreenshot(apiUrl) {
+      try {
+        const yesterday = getYesterdayDate();
+        const res = await fetch(`${apiUrl}/api/get_screenshot?date=${yesterday}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json.image_base64) return; // уже сохранён
+        }
+
+        // Загружаем данные за вчера
+        const resStats = await fetch(`${apiUrl}/api/stats`);
+        const stats = await resStats.json();
+        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${yesterday}`);
+        const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
+        const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${yesterday}`);
+        const statusData = resStatus.ok ? await resStatus.json() : { data: {} };
+
+        let schedule = await loadScheduleFromServer();
+        if (!schedule || !schedule.days || schedule.days.length === 0) {
+          let schedRaw = localStorage.getItem(SCHEDULE_CURRENT_KEY);
+          schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
+        }
+
+        const yDate = new Date(yesterday + 'T12:00:00');
+        const yDayNum = yDate.getDate().toString();
+        const isYesterdayInSchedule = schedule.days.includes(yDayNum);
+
+        const statusMap = {};
+        (stats.statuses || []).forEach(s => statusMap[s.name] = s);
+        const leadsMap = {};
+        (stats.leads || []).forEach(l => leadsMap[l.username] = l);
+
+        // Рисуем вчерашнюю таблицу во временный контейнер
+        const tempWrap = document.createElement('div');
+        tempWrap.style.position = 'fixed';
+        tempWrap.style.left = '-9999px';
+        tempWrap.style.top = '0';
+        tempWrap.style.width = '1200px';
+        tempWrap.style.background = '#fff';
+        document.body.appendChild(tempWrap);
+
+        const tempTable = document.createElement('table');
+        tempTable.id = 'journal-temp';
+        tempTable.innerHTML = '<thead id="journal-head-temp"></thead><tbody id="journal-body-temp"></tbody><tfoot id="journal-foot-temp"></tfoot>';
+        tempWrap.appendChild(tempTable);
+
+        // Временно подменяем id, чтобы renderJournal рисовал в tempTable
+        const origHead = document.getElementById('journal-head');
+        const origBody = document.getElementById('journal-body');
+        const origFoot = document.getElementById('journal-foot');
+        origHead.id = 'journal-head-orig';
+        origBody.id = 'journal-body-orig';
+        origFoot.id = 'journal-foot-orig';
+        document.getElementById('journal-head-temp').id = 'journal-head';
+        document.getElementById('journal-body-temp').id = 'journal-body';
+        document.getElementById('journal-foot-temp').id = 'journal-foot';
+
+        renderJournal(statusMap, leadsMap, schedule, isYesterdayInSchedule, yDayNum, 24, hourlyData.data || {}, statusData.data || {}, true);
+
+        // Возвращаем id
+        document.getElementById('journal-head').id = 'journal-head-temp';
+        document.getElementById('journal-body').id = 'journal-body-temp';
+        document.getElementById('journal-foot').id = 'journal-foot-temp';
+        origHead.id = 'journal-head';
+        origBody.id = 'journal-body';
+        origFoot.id = 'journal-foot';
+
+        const canvas = await html2canvas(tempWrap, { backgroundColor: '#ffffff', scale: 2 });
+        const base64 = canvas.toDataURL('image/png');
+
+        document.body.removeChild(tempWrap);
+
+        await fetch(`${apiUrl}/api/save_screenshot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date: yesterday, image_base64: base64 })
+        });
+        console.log('Скриншот за вчера сохранён:', yesterday);
+      } catch (e) {
+        console.error('Ошибка автосохранения скриншота:', e);
       }
     }
 
@@ -717,6 +802,19 @@
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = `journal_${wd.date}.csv`;
+      link.click();
+    });
+
+    document.getElementById('downloadYesterday').addEventListener('click', async () => {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const yesterday = getYesterdayDate();
+      const res = await fetch(`${apiUrl}/api/get_screenshot?date=${yesterday}`);
+      const json = await res.json();
+      if (!json.image_base64) return alert('Скриншот за вчера ещё не сохранён');
+      const link = document.createElement('a');
+      link.download = `journal_${yesterday}.png`;
+      link.href = json.image_base64;
       link.click();
     });
 
