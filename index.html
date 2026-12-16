@@ -8,13 +8,20 @@
   <style>
     body { font-family: Arial, sans-serif; background: #f4f7f6; padding: 15px; margin: 0; font-size: 12px; }
     h1 { color: #333; font-size: 20px; margin-bottom: 10px; }
+    .tabs { display: flex; gap: 5px; margin-bottom: 15px; }
+    .tab { padding: 8px 16px; cursor: pointer; background: #e0e0e0; border-radius: 4px 4px 0 0; border: 1px solid #ccc; }
+    .tab.active { background: #007bff; color: #fff; border-color: #007bff; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
     .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     button { padding: 6px 12px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; font-size: 12px; }
     button:hover { background: #0056b3; }
+    button.danger { background: #dc3545; }
     input { padding: 5px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; font-size: 12px; }
     .schedule-box { margin-bottom: 15px; padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
     .schedule-box label { font-weight: bold; display: block; margin-bottom: 6px; }
     #status { color: #666; font-size: 12px; }
+    #snapshot-info { color: #666; font-size: 11px; margin-bottom: 5px; }
 
     table { border-collapse: collapse; background: #fff; width: 100%; table-layout: fixed; }
     th, td { border: 1px solid #999; padding: 3px 4px; text-align: center; overflow: hidden; white-space: nowrap; }
@@ -30,6 +37,7 @@
     .hour-cell { width: 32px; font-size: 11px; cursor: pointer; }
     .hour-cell:hover { outline: 2px solid #007bff; }
     .hour-cell.editing { background: #fff; outline: 2px solid #007bff; }
+    .hour-cell.selected { outline: 2px solid #007bff; background: #cce5ff; }
 
     .op-orange { background: #ffb74d; }
     .op-green { background: #8bc34a; }
@@ -37,6 +45,9 @@
     .op-gray { background: #b0bec5; }
     .op-white { background: #ffffff; }
     .op-blue { background: #4fc3f7; }
+
+    .log-table { font-size: 11px; }
+    .log-table th { background: #ddd; }
   </style>
 </head>
 <body>
@@ -47,26 +58,59 @@
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
     <button id="downloadPng">📷 Скачать картинку</button>
+    <button id="downloadCsv">📄 Скачать CSV</button>
     <span id="status">Загрузка...</span>
   </div>
 
-  <div class="schedule-box">
-    <label>График на текущую неделю (выбери файл .xlsx или .csv):</label>
-    <input type="file" id="fileCurrent" accept=".xlsx,.xls,.csv" />
-    <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
+  <div class="tabs">
+    <div class="tab active" data-tab="main">Журнал</div>
+    <div class="tab" data-tab="snapshot">Снимок и логи</div>
   </div>
 
-  <div class="schedule-box">
-    <label>График на следующую неделю (выбери файл .xlsx или .csv):</label>
-    <input type="file" id="fileNext" accept=".xlsx,.xls,.csv" />
-    <button id="saveScheduleNext">Сохранить следующую неделю</button>
+  <!-- ВКЛАДКА ЖУРНАЛ -->
+  <div class="tab-content active" id="tab-main">
+    <div class="schedule-box">
+      <label>График на текущую неделю (выбери файл .xlsx или .csv):</label>
+      <input type="file" id="fileCurrent" accept=".xlsx,.xls,.csv" />
+      <button id="saveScheduleCurrent">Сохранить текущую неделю</button>
+    </div>
+    <div class="schedule-box">
+      <label>График на следующую неделю (выбери файл .xlsx или .csv):</label>
+      <input type="file" id="fileNext" accept=".xlsx,.xls,.csv" />
+      <button id="saveScheduleNext">Сохранить следующую неделю</button>
+    </div>
+
+    <div id="snapshot-info">Снимок: загрузка...</div>
+
+    <div id="journal-wrap">
+      <table id="journal">
+        <thead id="journal-head"></thead>
+        <tbody id="journal-body"></tbody>
+        <tfoot id="journal-foot"></tfoot>
+      </table>
+    </div>
   </div>
 
-  <div id="journal-wrap">
-    <table id="journal">
-      <thead id="journal-head"></thead>
-      <tbody id="journal-body"></tbody>
-      <tfoot id="journal-foot"></tfoot>
+  <!-- ВКЛАДКА СНИМОК И ЛОГИ -->
+  <div class="tab-content" id="tab-snapshot">
+    <div class="controls">
+      <button id="resetSnapshot" class="danger">🔄 Сбросить снимок (по текущему часу)</button>
+      <button id="refreshSnapshot">Обновить снимок</button>
+    </div>
+    <h3>Текущий снимок</h3>
+    <table id="snapshot-table">
+      <thead><tr><th>Оператор</th><th>Approved</th><th>Cancel VH</th><th>Effective</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h3>Логи синхронизаций</h3>
+    <table id="logs-table" class="log-table">
+      <thead><tr><th>Время</th><th>Статусов</th><th>Лидов</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h3>Ошибки</h3>
+    <table id="errors-table" class="log-table">
+      <thead><tr><th>Время</th><th>Сообщение</th></tr></thead>
+      <tbody></tbody>
     </table>
   </div>
 
@@ -85,34 +129,37 @@
       alert('URL API сохранён');
     });
 
+    // Вкладки
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+        if (tab.dataset.tab === 'snapshot') loadSnapshotTab();
+      });
+    });
+
     function parseScheduleRows(rows) {
       const result = { days: [], operators: {}, order: [] };
-
       for (const row of rows) {
         const parts = row.map(c => String(c ?? '').trim()).filter(Boolean);
         const dayNumbers = parts.filter(p => /^\d{1,2}$/.test(p) && +p >= 1 && +p <= 31);
-        if (dayNumbers.length >= 5) {
-          result.days = dayNumbers;
-          break;
-        }
+        if (dayNumbers.length >= 5) { result.days = dayNumbers; break; }
       }
-
       const colorMap = {
         'оранжевый': 'orange', 'зеленый': 'green', 'зелёный': 'green',
         'желтый': 'yellow', 'жёлтый': 'yellow', 'серый': 'gray',
         'белый': 'white', 'голубой': 'blue'
       };
-
       for (const row of rows) {
         const parts = row.map(c => String(c ?? '').trim());
         if (parts.length < 3) continue;
         const first = parts[0].toLowerCase();
         if (!colorMap[first]) continue;
-
         const color = colorMap[first];
         const username = parts[1];
         if (!username || username.toLowerCase() === 'фио') continue;
-
         const schedule = {};
         for (let i = 0; i < result.days.length && i + 2 < parts.length; i++) {
           schedule[result.days[i]] = parts[i + 2].trim();
@@ -122,7 +169,6 @@
         result.operators[username] = { color, schedule, hours, note };
         result.order.push(username);
       }
-
       return result;
     }
 
@@ -142,9 +188,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(parsed)
         });
-      } catch (e) {
-        console.error('Ошибка сохранения графика:', e);
-      }
+      } catch (e) {}
     }
 
     async function loadScheduleFromServer() {
@@ -155,10 +199,7 @@
         if (!res.ok) return null;
         const json = await res.json();
         return json.data;
-      } catch (e) {
-        console.error('Ошибка загрузки графика:', e);
-        return null;
-      }
+      } catch (e) { return null; }
     }
 
     document.getElementById('saveScheduleCurrent').addEventListener('click', async () => {
@@ -185,19 +226,15 @@
       const hours = new Set();
       const s = (shiftType || '').toLowerCase().trim();
       const n = (note || '').trim();
-
       if (n && /^\d{1,2}-\d{1,2}$/.test(n)) {
         const [start, end] = n.split('-').map(Number);
         for (let h = start; h < end; h++) hours.add(h);
         return hours;
       }
-
       if (!s) return hours;
-
       if (s.includes('1 смена')) {
-        const start = 8;
         const end = totalHours <= 7 ? 15 : (totalHours <= 8 ? 16 : 17);
-        for (let h = start; h < end; h++) hours.add(h);
+        for (let h = 8; h < end; h++) hours.add(h);
       } else if (s.includes('2 смена')) {
         const morningEnd = totalHours <= 7 ? 12 : (totalHours <= 8 ? 12 : 13);
         for (let h = 8; h < morningEnd; h++) hours.add(h);
@@ -206,15 +243,20 @@
       return hours;
     }
 
-    function getDisplayDate() {
+    function workDateAndHour() {
       const now = new Date();
-      const hour = now.getHours();
-      if (hour < 7) {
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        return yesterday;
+      const h = now.getHours();
+      if (h === 0) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 1);
+        return { date: d.toISOString().slice(0, 10), dayNum: d.getDate().toString(), hour: 23, isYesterday: false };
       }
-      return now;
+      if (h < 7) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 1);
+        return { date: d.toISOString().slice(0, 10), dayNum: d.getDate().toString(), hour: h, isYesterday: true };
+      }
+      return { date: now.toISOString().slice(0, 10), dayNum: now.getDate().toString(), hour: h, isYesterday: false };
     }
 
     async function loadData() {
@@ -230,18 +272,20 @@
         if (!resStats.ok) throw new Error(`HTTP ${resStats.status}`);
         const stats = await resStats.json();
 
-        const displayDate = getDisplayDate();
-        const dateStr = displayDate.toISOString().slice(0, 10);
-        const dayNum = displayDate.getDate().toString();
-        const currentHour = new Date().getHours();
+        const wd = workDateAndHour();
+        const currentHour = wd.hour;
+        const isYesterday = wd.isYesterday;
 
-        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${dateStr}`);
+        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${wd.date}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
-        const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${dateStr}`);
+        const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${wd.date}`);
         const statusData = resStatus.ok ? await resStatus.json() : { data: {} };
         const hourlyStatus = statusData.data || {};
+
+        const resSnap = await fetch(`${apiUrl}/api/snapshot?date=${wd.date}`);
+        const snapData = resSnap.ok ? await resSnap.json() : { hour: null, data: {}, created_at: null };
 
         let schedule = await loadScheduleFromServer();
         if (!schedule || !schedule.days || schedule.days.length === 0) {
@@ -249,7 +293,7 @@
           schedule = schedRaw ? JSON.parse(schedRaw) : { days: [], operators: {}, order: [] };
         }
 
-        const isTodayInSchedule = schedule.days.includes(dayNum);
+        const isTodayInSchedule = schedule.days.includes(wd.dayNum);
 
         const statuses = stats.statuses || [];
         const leads = stats.leads || [];
@@ -259,19 +303,28 @@
         const leadsMap = {};
         leads.forEach(l => leadsMap[l.username] = l);
 
-        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus, displayDate);
+        renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, wd.dayNum, currentHour, hourly, hourlyStatus, isYesterday);
+
+        // Индикатор снимка
+        const snapInfo = document.getElementById('snapshot-info');
+        if (snapData.hour !== null && snapData.hour !== undefined) {
+          const dt = new Date(snapData.created_at);
+          snapInfo.textContent = `Снимок от ${dt.toLocaleString('ru-RU')} (час ${snapData.hour})`;
+        } else {
+          snapInfo.textContent = 'Снимок ещё не создан';
+        }
+
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
       }
     }
 
-    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus, displayDate) {
+    function renderJournal(statusMap, leadsMap, schedule, isTodayInSchedule, dayNum, currentHour, hourly, hourlyStatus, isYesterday) {
       const head = document.getElementById('journal-head');
       const body = document.getElementById('journal-body');
       const foot = document.getElementById('journal-foot');
 
-      const isYesterday = displayDate.toDateString() !== new Date().toDateString();
       const HOURS = isYesterday ? HOURS_ALL : HOURS_ALL.filter(h => h <= currentHour);
 
       head.innerHTML = `
@@ -302,13 +355,10 @@
         const status = statusMap[username];
         const hourlyData = hourly[username] || {};
         const statusData = hourlyStatus[username] || {};
-
         const isOnline = status ? status.isOnline : false;
 
         let dayValue = '';
-        if (schedOp && isTodayInSchedule) {
-          dayValue = (schedOp.schedule[dayNum] || '').trim();
-        }
+        if (schedOp && isTodayInSchedule) dayValue = (schedOp.schedule[dayNum] || '').trim();
 
         const isFreeSchedule = !schedOp || schedOp.color === 'white' || schedOp.color === 'blue';
         const isDayOff = ['выходной', 'бол', 'отп', '?', ''].includes(dayValue);
@@ -337,22 +387,12 @@
           let isGreen = false;
 
           if (isFreeSchedule) {
-            if (count > 0) {
-              td.textContent = count;
-              isGreen = true;
-            } else if (saved && saved.status === 'green') {
-              isGreen = true;
-            }
+            if (count > 0) { td.textContent = count; isGreen = true; }
+            else if (saved && saved.status === 'green') isGreen = true;
           } else if (isDayOff) {
-            if (count > 0) {
-              td.textContent = count;
-              isGreen = true;
-            } else if (saved && saved.status === 'green') {
-              isGreen = true;
-            } else {
-              td.textContent = 'ВЫХ';
-              td.classList.add('vyh');
-            }
+            if (count > 0) { td.textContent = count; isGreen = true; }
+            else if (saved && saved.status === 'green') isGreen = true;
+            else { td.textContent = 'ВЫХ'; td.classList.add('vyh'); }
           } else {
             const inShift = shiftHours.has(h);
             if (inShift) {
@@ -363,32 +403,21 @@
               } else if (h === currentHour && !isYesterday) {
                 if (isOnline) isGreen = true;
                 else td.classList.add('red');
-              } else if (count > 0) {
-                isGreen = true;
-              }
+              } else if (count > 0) isGreen = true;
             } else {
-              // вне смены — белым, красный не ставим
-              if (count > 0) {
-                td.textContent = count;
-                isGreen = true;
-              } else if (saved && saved.status === 'green') {
-                isGreen = true;
-              }
+              if (count > 0) { td.textContent = count; isGreen = true; }
+              else if (saved && saved.status === 'green') isGreen = true;
             }
           }
 
-          if (isGreen) {
-            td.classList.add('green');
-            hoursInShift++;
-          }
+          if (isGreen) { td.classList.add('green'); hoursInShift++; }
+          if (count > 0) { hourTotals[h] += count; rowTotal += count; totalLeadsAll += count; }
 
-          if (count > 0) {
-            hourTotals[h] += count;
-            rowTotal += count;
-            totalLeadsAll += count;
-          }
-
-          td.addEventListener('click', () => startEditCell(username, h, td, count, saved));
+          td.dataset.username = username;
+          td.dataset.hour = h;
+          td.addEventListener('click', (e) => onCellClick(e, username, h, td, count, saved));
+          td.addEventListener('mousedown', (e) => onCellMouseDown(e, username, h, td));
+          td.addEventListener('mouseenter', (e) => onCellMouseEnter(e, username, h, td));
           tr.appendChild(td);
         });
 
@@ -415,7 +444,6 @@
           else effTd.className = 'eff-bad';
         }
         tr.appendChild(effTd);
-
         body.appendChild(tr);
       });
 
@@ -430,21 +458,124 @@
       `;
     }
 
+    // ===== ВЫДЕЛЕНИЕ ДИАПАЗОНА =====
+    let selectedCells = [];
+    let isDragging = false;
+    let dragStart = null;
+
+    function onCellMouseDown(e, username, h, td) {
+      if (e.shiftKey && selectedCells.length > 0) {
+        // Shift+клик — выделяем диапазон от последней выделенной до текущей
+        const start = selectedCells[selectedCells.length - 1];
+        selectRange(start, td);
+        e.preventDefault();
+        return;
+      }
+      if (e.button === 0) {
+        isDragging = true;
+        dragStart = td;
+        clearSelection();
+        selectCell(td);
+      }
+    }
+
+    function onCellMouseEnter(e, username, h, td) {
+      if (isDragging && dragStart) {
+        selectRange(dragStart, td);
+      }
+    }
+
+    document.addEventListener('mouseup', () => {
+      isDragging = false;
+      dragStart = null;
+    });
+
+    function selectCell(td) {
+      clearSelection();
+      td.classList.add('selected');
+      selectedCells = [td];
+    }
+
+    function selectRange(startTd, endTd) {
+      clearSelection();
+      const allCells = Array.from(document.querySelectorAll('.hour-cell'));
+      const startIdx = allCells.indexOf(startTd);
+      const endIdx = allCells.indexOf(endTd);
+      if (startIdx === -1 || endIdx === -1) return;
+      const min = Math.min(startIdx, endIdx);
+      const max = Math.max(startIdx, endIdx);
+      selectedCells = allCells.slice(min, max + 1);
+      selectedCells.forEach(c => c.classList.add('selected'));
+    }
+
+    function clearSelection() {
+      selectedCells.forEach(c => c.classList.remove('selected'));
+      selectedCells = [];
+    }
+
+    // ===== РЕДАКТИРОВАНИЕ ЯЧЕЙКИ =====
+    function onCellClick(e, username, h, td, count, saved) {
+      if (e.shiftKey) return;
+      if (selectedCells.length > 1) {
+        // Диапазон выделен — применить значение ко всем
+        const val = prompt('Введи значение для всех выделенных ячеек (число, green, red, white, clear):');
+        if (val === null) return;
+        applyToSelection(val);
+        return;
+      }
+      startEditCell(username, h, td, count, saved);
+    }
+
+    async function applyToSelection(val) {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
+      for (const td of selectedCells) {
+        const username = td.dataset.username;
+        const hour = parseInt(td.dataset.hour);
+        if (val === 'green' || val === 'red' || val === 'white') {
+          await fetch(`${apiUrl}/api/set_hourly_status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, date: wd.date, hour, status: val, manual: 1 })
+          });
+        } else if (val === 'clear' || val === '') {
+          await fetch(`${apiUrl}/api/set_lead`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, date: wd.date, hour, count: 0 })
+          });
+        } else {
+          const num = parseFloat(val);
+          if (!isNaN(num)) {
+            await fetch(`${apiUrl}/api/set_lead`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username, date: wd.date, hour, count: num })
+            });
+          }
+        }
+      }
+      clearSelection();
+      loadData();
+    }
+
     function startEditCell(username, hour, td, currentCount, savedStatus) {
       if (td.classList.contains('editing')) return;
-
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) return alert('Сначала укажи URL API');
 
+      const wd = workDateAndHour();
       const oldContent = td.textContent;
       const oldClasses = td.className;
+      const initialValue = currentCount > 0 ? String(currentCount) : '';
 
       td.classList.add('editing');
       td.textContent = '';
 
       const input = document.createElement('input');
       input.type = 'text';
-      input.value = currentCount > 0 ? currentCount : '';
+      input.value = initialValue;
       input.style.width = '100%';
       input.style.textAlign = 'center';
       input.style.fontSize = '11px';
@@ -455,17 +586,25 @@
       input.focus();
       input.select();
 
+      let finished = false;
+
       const finish = async () => {
+        if (finished) return;
+        finished = true;
         const val = input.value.trim();
         td.classList.remove('editing');
         td.textContent = oldContent;
         td.className = oldClasses;
 
-        if (val === '') {
+        // Если не изменилось — не сохраняем
+        if (val === initialValue) return;
+        if (val === '' && initialValue === '') return;
+
+        if (val === '' || val === 'clear') {
           await fetch(`${apiUrl}/api/set_lead`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, count: 0 })
+            body: JSON.stringify({ username, date: wd.date, hour, count: 0 })
           });
           loadData();
           return;
@@ -475,7 +614,7 @@
           await fetch(`${apiUrl}/api/set_hourly_status`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, status: val, manual: 1 })
+            body: JSON.stringify({ username, date: wd.date, hour, status: val, manual: 1 })
           });
           loadData();
           return;
@@ -486,17 +625,16 @@
           await fetch(`${apiUrl}/api/set_lead`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, date: new Date().toISOString().slice(0, 10), hour, count: num })
+            body: JSON.stringify({ username, date: wd.date, hour, count: num })
           });
           loadData();
         }
       };
 
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          finish();
-        } else if (e.key === 'Escape') {
+        if (e.key === 'Enter') { e.preventDefault(); finish(); }
+        else if (e.key === 'Escape') {
+          finished = true;
           td.classList.remove('editing');
           td.textContent = oldContent;
           td.className = oldClasses;
@@ -506,12 +644,88 @@
       input.addEventListener('blur', finish);
     }
 
+    // ===== ВКЛАДКА СНИМОК И ЛОГИ =====
+    async function loadSnapshotTab() {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return;
+      const wd = workDateAndHour();
+
+      try {
+        const resSnap = await fetch(`${apiUrl}/api/snapshot?date=${wd.date}`);
+        const snap = await resSnap.json();
+        const tbody = document.querySelector('#snapshot-table tbody');
+        tbody.innerHTML = '';
+        const data = snap.data || {};
+        Object.keys(data).forEach(u => {
+          const tr = document.createElement('tr');
+          const d = data[u];
+          tr.innerHTML = `<td>${u}</td><td>${d.approved}</td><td>${d.cancel_vh}</td><td>${d.effective}</td>`;
+          tbody.appendChild(tr);
+        });
+
+        const resLogs = await fetch(`${apiUrl}/api/logs?limit=20`);
+        const logs = await resLogs.json();
+        const lt = document.querySelector('#logs-table tbody');
+        lt.innerHTML = '';
+        (logs.logs || []).forEach(l => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${new Date(l.timestamp).toLocaleString('ru-RU')}</td><td>${l.statuses_count}</td><td>${l.leads_count}</td>`;
+          lt.appendChild(tr);
+        });
+
+        const resErr = await fetch(`${apiUrl}/api/errors?limit=20`);
+        const errs = await resErr.json();
+        const et = document.querySelector('#errors-table tbody');
+        et.innerHTML = '';
+        (errs.errors || []).forEach(e => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${new Date(e.timestamp).toLocaleString('ru-RU')}</td><td style="text-align:left;">${e.message}</td>`;
+          et.appendChild(tr);
+        });
+      } catch (e) {
+        console.error('Ошибка загрузки вкладки снимка:', e);
+      }
+    }
+
+    document.getElementById('resetSnapshot').addEventListener('click', async () => {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
+      const res = await fetch(`${apiUrl}/api/stats`);
+      const stats = await res.json();
+      const leads = stats.leads || [];
+      await fetch(`${apiUrl}/api/snapshot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leads })
+      });
+      alert('Снимок сброшен по текущему часу');
+      loadSnapshotTab();
+      loadData();
+    });
+
+    document.getElementById('refreshSnapshot').addEventListener('click', loadSnapshotTab);
+
+    // ===== ЭКСПОРТ =====
     document.getElementById('downloadPng').addEventListener('click', async () => {
       const wrap = document.getElementById('journal-wrap');
       const canvas = await html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2 });
       const link = document.createElement('a');
       link.download = `journal_${new Date().toISOString().slice(0, 10)}.png`;
       link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    document.getElementById('downloadCsv').addEventListener('click', async () => {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
+      const res = await fetch(`${apiUrl}/api/export_csv?date=${wd.date}`);
+      const json = await res.json();
+      const blob = new Blob([json.csv], { type: 'text/csv' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `journal_${wd.date}.csv`;
       link.click();
     });
 
