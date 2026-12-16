@@ -318,7 +318,6 @@
 
         document.getElementById('status').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
 
-        // Автосохранение скриншота за вчера
         await autoSaveYesterdayScreenshot(apiUrl);
       } catch (e) {
         document.getElementById('status').textContent = `Ошибка: ${e.message}`;
@@ -331,10 +330,9 @@
         const res = await fetch(`${apiUrl}/api/get_screenshot?date=${yesterday}`);
         if (res.ok) {
           const json = await res.json();
-          if (json.image_base64) return; // уже сохранён
+          if (json.image_base64) return;
         }
 
-        // Загружаем данные за вчера
         const resStats = await fetch(`${apiUrl}/api/stats`);
         const stats = await resStats.json();
         const resHourly = await fetch(`${apiUrl}/api/hourly?date=${yesterday}`);
@@ -357,7 +355,6 @@
         const leadsMap = {};
         (stats.leads || []).forEach(l => leadsMap[l.username] = l);
 
-        // Рисуем вчерашнюю таблицу во временный контейнер
         const tempWrap = document.createElement('div');
         tempWrap.style.position = 'fixed';
         tempWrap.style.left = '-9999px';
@@ -371,7 +368,6 @@
         tempTable.innerHTML = '<thead id="journal-head-temp"></thead><tbody id="journal-body-temp"></tbody><tfoot id="journal-foot-temp"></tfoot>';
         tempWrap.appendChild(tempTable);
 
-        // Временно подменяем id, чтобы renderJournal рисовал в tempTable
         const origHead = document.getElementById('journal-head');
         const origBody = document.getElementById('journal-body');
         const origFoot = document.getElementById('journal-foot');
@@ -384,7 +380,6 @@
 
         renderJournal(statusMap, leadsMap, schedule, isYesterdayInSchedule, yDayNum, 24, hourlyData.data || {}, statusData.data || {}, true);
 
-        // Возвращаем id
         document.getElementById('journal-head').id = 'journal-head-temp';
         document.getElementById('journal-body').id = 'journal-body-temp';
         document.getElementById('journal-foot').id = 'journal-foot-temp';
@@ -768,13 +763,14 @@
     document.getElementById('resetSnapshot').addEventListener('click', async () => {
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
       const res = await fetch(`${apiUrl}/api/stats`);
       const stats = await res.json();
       const leads = stats.leads || [];
       await fetch(`${apiUrl}/api/snapshot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leads })
+        body: JSON.stringify({ leads, date: wd.date, hour: wd.hour })
       });
       alert('Снимок сброшен по текущему часу');
       loadSnapshotTab();
