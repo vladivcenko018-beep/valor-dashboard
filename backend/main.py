@@ -84,6 +84,11 @@ def init_db():
         timestamp TEXT,
         message TEXT
     )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS screenshots (
+        date TEXT PRIMARY KEY,
+        image_base64 TEXT,
+        created_at TEXT
+    )''')
     conn.commit()
     conn.close()
 
@@ -93,9 +98,8 @@ def work_date_and_hour(now=None):
     if now is None:
         now = datetime.now()
     h = now.hour
-    if h == 0:
-        d = (now - timedelta(days=1)).strftime("%Y-%m-%d")
-        return d, 23
+    if h < 7:
+        return now.strftime("%Y-%m-%d"), 7
     return now.strftime("%Y-%m-%d"), h
 
 @app.get("/")
@@ -469,3 +473,32 @@ def get_schedule():
     if row:
         return {"data": json.loads(row[0]), "updated_at": row[1]}
     return {"data": None}
+
+@app.post("/api/save_screenshot")
+async def save_screenshot(request: Request):
+    data = await request.json()
+    date = data.get('date')
+    image_base64 = data.get('image_base64')
+    if not date or not image_base64:
+        return {"status": "error", "message": "missing fields"}
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    now = datetime.now().isoformat()
+    c.execute('INSERT OR REPLACE INTO screenshots (date, image_base64, created_at) VALUES (?, ?, ?)',
+              (date, image_base64, now))
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "date": date}
+
+@app.get("/api/get_screenshot")
+def get_screenshot(date: str):
+    if not date:
+        return {"status": "error", "message": "missing date"}
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT image_base64, created_at FROM screenshots WHERE date = ?', (date,))
+    row = c.fetchone()
+    conn.close()
+    if row:
+        return {"date": date, "image_base64": row[0], "created_at": row[1]}
+    return {"date": date, "image_base64": None}
