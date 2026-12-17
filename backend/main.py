@@ -195,9 +195,17 @@ async def save_snapshot(request: Request):
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
     
-    if not leads:
-        if hour == 7:
-            # Принудительный снимок в 07:00 с 0 для всех операторов из statuses
+    # Проверяем, есть ли уже ненулевой снимок за этот date/hour
+    c.execute('SELECT COUNT(*) FROM snapshots WHERE date = ? AND hour = ? AND effective > 0', (date, hour))
+    has_nonzero = c.fetchone()[0] > 0
+    
+    # Если leads пустой или все 0 — и уже есть ненулевой снимок — не перезаписываем
+    if not leads or all((l.get('approved', 0) or 0) + (l.get('cancel_vh', 0) or 0) == 0 for l in leads):
+        if has_nonzero and hour != 7:
+            conn.close()
+            return {"status": "ignored", "date": date, "hour": hour, "reason": "zero_leads_existing_nonzero"}
+        # Если hour == 7 и лидов нет — создаём снимок с 0 для всех операторов из statuses
+        if hour == 7 and not has_nonzero:
             c.execute('SELECT username FROM statuses')
             users = [r[0] for r in c.fetchall()]
             for u in users:
@@ -211,12 +219,9 @@ async def save_snapshot(request: Request):
                           (date, hour, u, 0, 0, 0, now_iso))
             conn.commit()
             conn.close()
-            return {"status": "ok", "date": date, "hour": hour, "count": len(users)}
-        else:
-            c.execute('DELETE FROM snapshots WHERE date = ? AND hour = ?', (date, hour))
-            conn.commit()
-            conn.close()
-            return {"status": "deleted", "date": date, "hour": hour, "count": 0}
+            return {"status": "ok_zero", "date": date, "hour": hour, "count": len(users)}
+        conn.close()
+        return {"status": "ignored", "date": date, "hour": hour}
     
     for l in leads:
         effective = (l.get('approved', 0) or 0) + (l.get('cancel_vh', 0) or 0)
@@ -260,59 +265,17 @@ def get_snapshots(date: str = None):
         date, _ = work_date_and_hour()
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
-    c.execute('SELECT hour, username, approved, cancel_vh, effective, created_at FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
+    c.execute('SELECT id, hour, username, approved, cancel_vh, effective, created_at FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
     rows = c.fetchall()
     conn.close()
     
     result = []
     for r in rows:
         result.append({
-            'hour': r[0], 'username': r[1], 'approved': r[2],
-            'cancel_vh': r[3], 'effective': r[4], 'created_at': r[5]
+            'id': r[0], 'hour': r[1], 'username': r[2], 'approved': r[3],
+            'cancel_vh': r[4], 'effective': r[5], 'created_at': r[6]
         })
     return {"date": date, "snapshots": result}
-
-@app.get("/api/hourly_recalc")
-def hourly_recalc(date: str = None):
-    """Пересчёт дельт по всем снимкам хронологически."""
-    if not date:
-        date, _ = work_date_and_hour()
-    conn = sqlite3.connect('valor.db')
-    c = conn.cursor()
-    c.execute('SELECT hour, username, effective FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
-    rows = c.fetchall()
-    conn.close()
-    
-    # Группируем по hour, потом по username
-    by_hour = {}
-    for hour, username, effective in rows:
-        if hour not in by_hour:
-            by_hour[hour] = {}
-        by_hour[hour][username] = effective
-    
-    hours = sorted(by_hour.keys())
-    result = {}
-    
-    for i, hour in enumerate(hours):
-        if i == 0:
-            # Первый час — дельта от 0 (или от первого снимка)
-            for username, effective in by_hour[hour].items():
-                if effective > 0:
-                    if username not in result:
-                        result[username] = {}
-                    result[username][hour] = effective
-        else:
-            prev_hour = hours[i-1]
-            prev_data = by_hour[prev_hour]
-            curr_data = by_hour[hour]
-            for username, effective in curr_data.items():
-                prev_eff = prev_data.get(username, 0)
-                delta = effective - prev_eff
-                if delta > 0:
-                    if username not in result:
-                        result[username] = {}
-                    result[username][hour] = delta
-    return {"date": date, "data": result}
 
 @app.post("/api/add_hourly")
 async def add_hourly(request: Request):
@@ -391,6 +354,54 @@ def get_hourly(date: str = None):
             result[username] = {}
         result[username][hour] = count
     return {"date": date, "data": result}
+
+@app.get("/api/hourly_recalc")
+def hourly_recalc(date: str = None):
+    """Пересчёт hourly_leads по всем снимкам хронологически (перезапись)."""
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    
+    c.execute('SELECT id, hour, username, effective FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
+    rows = c.fetchall()
+    
+    # Группируем по hour: для каждого hour — dict username->effective (берём последний id в этом hour)
+    by_hour = {}
+    for sid, hour, username, effective in rows:
+        if hour not in by_hour:
+            by_hour[hour] = {}
+        by_hour[hour][username] = {'effective': effective, 'id': sid}
+    
+    hours_sorted = sorted(by_hour.keys())
+    
+    # Удаляем старые hourly_leads за дату
+    c.execute('DELETE FROM hourly_leads WHERE date = ?', (date,))
+    
+    # Для каждой пары (A -> B) считаем дельту и пишем в hour B
+    for i in range(1, len(hours_sorted)):
+        hA = hours_sorted[i-1]
+        hB = hours_sorted[i]
+        usersA = by_hour[hA]
+        usersB = by_hour[hB]
+        all_users = set(usersA.keys()) | set(usersB.keys())
+        for u in all_users:
+            effA = usersA.get(u, {}).get('effective', 0)
+            effB = usersB.get(u, {}).get('effective', 0)
+            delta = effB - effA
+            if delta > 0:
+                idA = usersA.get(u, {}).get('id', 0)
+                idB = usersB.get(u, {}).get('id', 0)
+                event_id = f"{idA}_{idB}"
+                c.execute('''INSERT INTO hourly_leads (username, date, hour, count, event_id)
+                             VALUES (?, ?, ?, ?, ?)
+                             ON CONFLICT(username, date, hour) DO UPDATE SET
+                             count = count + excluded.count''',
+                          (u, date, hB, delta, event_id))
+    
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "date": date, "hours": hours_sorted}
 
 @app.post("/api/set_hourly_status")
 async def set_hourly_status(request: Request):
@@ -518,6 +529,47 @@ def export_csv(date: str = None):
     for r in rows:
         lines.append(f"{r[0]},{r[1]},{r[2]}")
     return {"date": date, "csv": "\n".join(lines)}
+
+@app.get("/api/export_full_log")
+def export_full_log(date: str = None):
+    """Полный лог за день для анализа (JSON)."""
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    
+    c.execute('SELECT id, hour, username, approved, cancel_vh, effective, created_at FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
+    snapshots = [{'id': r[0], 'hour': r[1], 'username': r[2], 'approved': r[3], 'cancel_vh': r[4], 'effective': r[5], 'created_at': r[6]} for r in c.fetchall()]
+    
+    c.execute('SELECT username, hour, count, event_id FROM hourly_leads WHERE date = ? ORDER BY hour', (date,))
+    hourly = [{'username': r[0], 'hour': r[1], 'count': r[2], 'event_id': r[3]} for r in c.fetchall()]
+    
+    c.execute('SELECT username, hour, status, manual FROM hourly_status WHERE date = ? ORDER BY hour', (date,))
+    hourly_status = [{'username': r[0], 'hour': r[1], 'status': r[2], 'manual': r[3]} for r in c.fetchall()]
+    
+    c.execute('SELECT timestamp, statuses_count, leads_count FROM sync_log ORDER BY id DESC LIMIT 100')
+    logs = [{'timestamp': r[0], 'statuses_count': r[1], 'leads_count': r[2]} for r in c.fetchall()]
+    
+    c.execute('SELECT timestamp, message FROM errors ORDER BY id DESC LIMIT 50')
+    errors = [{'timestamp': r[0], 'message': r[1]} for r in c.fetchall()]
+    
+    c.execute('SELECT username, is_online, shift_time, last_update FROM statuses')
+    statuses = [{'username': r[0], 'is_online': bool(r[1]), 'shift_time': r[2], 'last_update': r[3]} for r in c.fetchall()]
+    
+    c.execute('SELECT username, approved, total, approved_pct, approved_sum, cancel_vh, last_update FROM leads')
+    leads = [{'username': r[0], 'approved': r[1], 'total': r[2], 'approved_pct': r[3], 'approved_sum': r[4], 'cancel_vh': r[5], 'last_update': r[6]} for r in c.fetchall()]
+    
+    conn.close()
+    return {
+        'date': date,
+        'snapshots': snapshots,
+        'hourly': hourly,
+        'hourly_status': hourly_status,
+        'logs': logs,
+        'errors': errors,
+        'statuses': statuses,
+        'leads': leads
+    }
 
 @app.post("/api/schedule")
 async def save_schedule(request: Request):
