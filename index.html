@@ -274,6 +274,14 @@
       }
       document.getElementById('status').textContent = 'Загрузка...';
 
+      // Пересчёт hourly_leads по всем снимкам (хронологически)
+      try {
+        const wdRecalc = workDateAndHour();
+        await fetch(`${apiUrl}/api/hourly_recalc?date=${wdRecalc.date}`);
+      } catch (e) {
+        console.warn('hourly_recalc failed:', e);
+      }
+
       try {
         const resStats = await fetch(`${apiUrl}/api/stats`);
         if (!resStats.ok) throw new Error(`HTTP ${resStats.status}`);
