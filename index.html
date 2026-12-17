@@ -60,6 +60,7 @@
     <button id="downloadPng">📷 Скачать картинку</button>
     <button id="downloadCsv">📄 Скачать CSV</button>
     <button id="downloadYesterday">📷 Скачать картинку за вчера</button>
+    <button id="copyLogs">📋 Скопировать логи за день</button>
     <span id="status">Загрузка...</span>
   </div>
 
@@ -279,7 +280,7 @@
         const wd = workDateAndHour();
         const currentHour = wd.hour;
 
-        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${wd.date}`);
+        const resHourly = await fetch(`${apiUrl}/api/hourly_recalc?date=${wd.date}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
@@ -335,7 +336,7 @@
 
         const resStats = await fetch(`${apiUrl}/api/stats`);
         const stats = await resStats.json();
-        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${yesterday}`);
+        const resHourly = await fetch(`${apiUrl}/api/hourly_recalc?date=${yesterday}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${yesterday}`);
         const statusData = resStatus.ok ? await resStatus.json() : { data: {} };
@@ -812,6 +813,40 @@
       link.download = `journal_${yesterday}.png`;
       link.href = json.image_base64;
       link.click();
+    });
+
+    document.getElementById('copyLogs').addEventListener('click', async () => {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
+
+      try {
+        const [statsRes, hourlyRes, statusRes, snapshotsRes, logsRes, errorsRes] = await Promise.all([
+          fetch(`${apiUrl}/api/stats`),
+          fetch(`${apiUrl}/api/hourly?date=${wd.date}`),
+          fetch(`${apiUrl}/api/hourly_status?date=${wd.date}`),
+          fetch(`${apiUrl}/api/snapshots?date=${wd.date}`),
+          fetch(`${apiUrl}/api/logs?limit=100`),
+          fetch(`${apiUrl}/api/errors?limit=100`)
+        ]);
+
+        const fullLog = {
+          date: wd.date,
+          generated_at: new Date().toISOString(),
+          stats: await statsRes.json(),
+          hourly: await hourlyRes.json(),
+          hourly_status: await statusRes.json(),
+          snapshots: await snapshotsRes.json(),
+          logs: await logsRes.json(),
+          errors: await errorsRes.json()
+        };
+
+        const text = JSON.stringify(fullLog, null, 2);
+        await navigator.clipboard.writeText(text);
+        alert('Логи скопированы в буфер обмена (JSON)');
+      } catch (e) {
+        alert('Ошибка копирования логов: ' + e.message);
+      }
     });
 
     document.getElementById('refresh').addEventListener('click', loadData);
