@@ -195,6 +195,12 @@ async def save_snapshot(request: Request):
     conn = sqlite3.connect('valor.db')
     c = conn.cursor()
     
+    if not leads:
+        c.execute('DELETE FROM snapshots WHERE date = ? AND hour = ?', (date, hour))
+        conn.commit()
+        conn.close()
+        return {"status": "deleted", "date": date, "hour": hour, "count": 0}
+    
     for l in leads:
         effective = (l.get('approved', 0) or 0) + (l.get('cancel_vh', 0) or 0)
         c.execute('''INSERT INTO snapshots (date, hour, username, approved, cancel_vh, effective, created_at)
