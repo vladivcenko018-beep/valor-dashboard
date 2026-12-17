@@ -16,6 +16,7 @@
     .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     button { padding: 6px 12px; cursor: pointer; background: #007bff; color: #fff; border: none; border-radius: 4px; font-size: 12px; }
     button:hover { background: #0056b3; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
     button.danger { background: #dc3545; }
     input { padding: 5px; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; font-size: 12px; }
     .schedule-box { margin-bottom: 15px; padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
@@ -57,6 +58,7 @@
     <input id="apiUrl" type="text" placeholder="URL API (Render)" style="width: 320px;" />
     <button id="saveApi">Сохранить URL</button>
     <button id="refresh">Обновить данные</button>
+    <button id="recalc">🔄 Пересчитать</button>
     <button id="downloadPng">📷 Скачать картинку</button>
     <button id="downloadCsv">📄 Скачать CSV</button>
     <button id="downloadYesterday">📷 Скачать картинку за вчера</button>
@@ -280,7 +282,7 @@
         const wd = workDateAndHour();
         const currentHour = wd.hour;
 
-        const resHourly = await fetch(`${apiUrl}/api/hourly_recalc?date=${wd.date}`);
+        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${wd.date}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const hourly = hourlyData.data || {};
 
@@ -336,7 +338,7 @@
 
         const resStats = await fetch(`${apiUrl}/api/stats`);
         const stats = await resStats.json();
-        const resHourly = await fetch(`${apiUrl}/api/hourly_recalc?date=${yesterday}`);
+        const resHourly = await fetch(`${apiUrl}/api/hourly?date=${yesterday}`);
         const hourlyData = resHourly.ok ? await resHourly.json() : { data: {} };
         const resStatus = await fetch(`${apiUrl}/api/hourly_status?date=${yesterday}`);
         const statusData = resStatus.ok ? await resStatus.json() : { data: {} };
@@ -780,6 +782,16 @@
 
     document.getElementById('refreshSnapshot').addEventListener('click', loadSnapshotTab);
 
+    document.getElementById('recalc').addEventListener('click', async () => {
+      const apiUrl = apiInput.value.trim();
+      if (!apiUrl) return alert('Сначала укажи URL API');
+      const wd = workDateAndHour();
+      const res = await fetch(`${apiUrl}/api/hourly_recalc?date=${wd.date}`);
+      const json = await res.json();
+      alert(`Пересчитано: часы ${json.hours ? json.hours.join(', ') : ''}`);
+      loadData();
+    });
+
     document.getElementById('downloadPng').addEventListener('click', async () => {
       const wrap = document.getElementById('journal-wrap');
       const canvas = await html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2 });
@@ -819,33 +831,18 @@
       const apiUrl = apiInput.value.trim();
       if (!apiUrl) return alert('Сначала укажи URL API');
       const wd = workDateAndHour();
-
+      const res = await fetch(`${apiUrl}/api/export_full_log?date=${wd.date}`);
+      const json = await res.json();
+      const text = JSON.stringify(json, null, 2);
       try {
-        const [statsRes, hourlyRes, statusRes, snapshotsRes, logsRes, errorsRes] = await Promise.all([
-          fetch(`${apiUrl}/api/stats`),
-          fetch(`${apiUrl}/api/hourly?date=${wd.date}`),
-          fetch(`${apiUrl}/api/hourly_status?date=${wd.date}`),
-          fetch(`${apiUrl}/api/snapshots?date=${wd.date}`),
-          fetch(`${apiUrl}/api/logs?limit=100`),
-          fetch(`${apiUrl}/api/errors?limit=100`)
-        ]);
-
-        const fullLog = {
-          date: wd.date,
-          generated_at: new Date().toISOString(),
-          stats: await statsRes.json(),
-          hourly: await hourlyRes.json(),
-          hourly_status: await statusRes.json(),
-          snapshots: await snapshotsRes.json(),
-          logs: await logsRes.json(),
-          errors: await errorsRes.json()
-        };
-
-        const text = JSON.stringify(fullLog, null, 2);
         await navigator.clipboard.writeText(text);
-        alert('Логи скопированы в буфер обмена (JSON)');
+        alert('Логи за день скопированы в буфер обмена');
       } catch (e) {
-        alert('Ошибка копирования логов: ' + e.message);
+        const blob = new Blob([text], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `logs_${wd.date}.json`;
+        link.click();
       }
     });
 
