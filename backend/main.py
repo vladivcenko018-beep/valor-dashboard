@@ -196,10 +196,27 @@ async def save_snapshot(request: Request):
     c = conn.cursor()
     
     if not leads:
-        c.execute('DELETE FROM snapshots WHERE date = ? AND hour = ?', (date, hour))
-        conn.commit()
-        conn.close()
-        return {"status": "deleted", "date": date, "hour": hour, "count": 0}
+        if hour == 7:
+            # Принудительный снимок в 07:00 с 0 для всех операторов из statuses
+            c.execute('SELECT username FROM statuses')
+            users = [r[0] for r in c.fetchall()]
+            for u in users:
+                c.execute('''INSERT INTO snapshots (date, hour, username, approved, cancel_vh, effective, created_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)
+                             ON CONFLICT(date, hour, username) DO UPDATE SET
+                             approved=excluded.approved,
+                             cancel_vh=excluded.cancel_vh,
+                             effective=excluded.effective,
+                             created_at=excluded.created_at''',
+                          (date, hour, u, 0, 0, 0, now_iso))
+            conn.commit()
+            conn.close()
+            return {"status": "ok", "date": date, "hour": hour, "count": len(users)}
+        else:
+            c.execute('DELETE FROM snapshots WHERE date = ? AND hour = ?', (date, hour))
+            conn.commit()
+            conn.close()
+            return {"status": "deleted", "date": date, "hour": hour, "count": 0}
     
     for l in leads:
         effective = (l.get('approved', 0) or 0) + (l.get('cancel_vh', 0) or 0)
@@ -254,6 +271,48 @@ def get_snapshots(date: str = None):
             'cancel_vh': r[3], 'effective': r[4], 'created_at': r[5]
         })
     return {"date": date, "snapshots": result}
+
+@app.get("/api/hourly_recalc")
+def hourly_recalc(date: str = None):
+    """Пересчёт дельт по всем снимкам хронологически."""
+    if not date:
+        date, _ = work_date_and_hour()
+    conn = sqlite3.connect('valor.db')
+    c = conn.cursor()
+    c.execute('SELECT hour, username, effective FROM snapshots WHERE date = ? ORDER BY hour, id', (date,))
+    rows = c.fetchall()
+    conn.close()
+    
+    # Группируем по hour, потом по username
+    by_hour = {}
+    for hour, username, effective in rows:
+        if hour not in by_hour:
+            by_hour[hour] = {}
+        by_hour[hour][username] = effective
+    
+    hours = sorted(by_hour.keys())
+    result = {}
+    
+    for i, hour in enumerate(hours):
+        if i == 0:
+            # Первый час — дельта от 0 (или от первого снимка)
+            for username, effective in by_hour[hour].items():
+                if effective > 0:
+                    if username not in result:
+                        result[username] = {}
+                    result[username][hour] = effective
+        else:
+            prev_hour = hours[i-1]
+            prev_data = by_hour[prev_hour]
+            curr_data = by_hour[hour]
+            for username, effective in curr_data.items():
+                prev_eff = prev_data.get(username, 0)
+                delta = effective - prev_eff
+                if delta > 0:
+                    if username not in result:
+                        result[username] = {}
+                    result[username][hour] = delta
+    return {"date": date, "data": result}
 
 @app.post("/api/add_hourly")
 async def add_hourly(request: Request):
